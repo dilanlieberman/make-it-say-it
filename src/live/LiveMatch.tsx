@@ -13,8 +13,8 @@ import './live.css';
 
 const ROUND_SECONDS = SCORING.roundSeconds;
 const ROUNDS = SCORING.targetsPerMatch;
-const OPP_SILENT_MS = 8000; // duel: no message from the opponent at all by then -> they left, you win (placeholder, tune live)
-const LEFT_GRACE_MS = 3000; // duel: opponent's presence gone this long -> they left, you win (placeholder, tune live)
+const OPP_SILENT_MS = 10000; // duel: no message from the opponent at all by then -> they left, you win (placeholder, tune live)
+const LEFT_GRACE_MS = 10000; // duel: opponent's presence gone this long -> they left, you win; back sooner = carry on (placeholder, tune live)
 
 export function LiveMatch({ onExit, onSolo }: { onExit?: () => void; onSolo?: () => void }) {
   const lobby = useLobby();
@@ -87,7 +87,7 @@ export function LiveGame(props: {
   const [mascot, setMascot] = useState<MascotState>('idle');
   const [line, setLine] = useState<string | undefined>();
   const [opps, setOpps] = useState<Record<string, Progress>>({});
-  const [gone, setGone] = useState<Record<string, boolean>>({});
+  const [gone, setGone] = useState<Record<string, number>>({}); // lid -> when they went (0 = here)
   const [flash, setFlash] = useState(false);
 
   const roundRef = useRef(0);
@@ -130,7 +130,7 @@ export function LiveGame(props: {
       const p = payload as Progress;
       if (p.lid === lobbyId) return;
       heard.current = true;
-      setGone((g) => (g[p.lid] ? { ...g, [p.lid]: false } : g));
+      setGone((g) => (g[p.lid] ? { ...g, [p.lid]: 0 } : g));
       setOpps((prev) => {
         const old = prev[p.lid];
         if (p.landed && !(old?.landed && old.round === p.round)) { setFlash(true); setTimeout(() => setFlash(false), 1500); }
@@ -139,7 +139,8 @@ export function LiveGame(props: {
       if (p.round > roundRef.current) advance(p.round); // their round already ended (timer or all landed)
     })
       .on('broadcast', { event: 'hello' }, () => broadcast())
-      .on('presence', { event: 'leave' }, ({ key }) => { if (key !== lobbyId) setGone((g) => ({ ...g, [key]: true })); })
+      .on('presence', { event: 'leave' }, ({ key }) => { if (key !== lobbyId) setGone((g) => (g[key] ? g : { ...g, [key]: Date.now() })); })
+      .on('presence', { event: 'join' }, ({ key }) => { if (key !== lobbyId) setGone((g) => (g[key] ? { ...g, [key]: 0 } : g)); })
       .subscribe((s) => {
         if (s === 'SUBSCRIBED') {
           void c.track({ lid: lobbyId });
@@ -191,7 +192,8 @@ export function LiveGame(props: {
   }, [done, advance]);
 
   const landedThisRound = (p: Progress) => p.round > round || (p.round === round && p.landed);
-  const active = Object.values(opps).filter((p) => !gone[p.lid]);
+  // Duel: a reconnecting opponent still counts (the forfeit timer handles real leaves). Room: skip anyone gone.
+  const active = Object.values(opps).filter((p) => mode === 'duel' || !gone[p.lid]);
   const allOthersLanded = active.every(landedThisRound); // true when everyone else left too
 
   // Round ends when everyone landed (bot mode: when I land). Next target instantly.
@@ -242,7 +244,9 @@ export function LiveGame(props: {
   const target = targets[round];
   const mult = SCORING.attemptMultiplier[Math.min(attempts.length, SCORING.attemptMultiplier.length - 1)];
   const status = (p: Progress) => gone[p.lid]
-    ? <span className="live-tag gone">left</span>
+    ? <span className="live-tag gone">{mode === 'duel'
+        ? `reconnecting… ${Math.max(0, Math.ceil((LEFT_GRACE_MS - (Date.now() - gone[p.lid])) / 1000))}s`
+        : 'left'}</span>
     : landedThisRound(p)
       ? <span className="live-tag">landed it!</span>
       : <span className="live-tag dim">{p.round === round ? `${p.tries} tries` : 'thinking…'}</span>;
