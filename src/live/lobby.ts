@@ -12,19 +12,19 @@ import { useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { startMatch, supabase } from '../lib/api';
 import type { Target } from '../types';
-import { lobbyId, playerId, playerName } from './identity';
+import { lobbyId, myProfile, playerId, playerName } from './identity';
 
 const START_TIMEOUT_MS = 8000; // joiner gave 'accept' but no 'start' arrived -> back to searching (placeholder, tune live)
 const REINVITE_MS = 3000;      // host re-invites the same partner if no accept by then (placeholder, tune live)
 
 export type LobbyStatus = 'idle' | 'queue' | 'playing';
-export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number; at: number; dev?: boolean }
+export interface LobbyPlayer { lid: string; name: string; rating: number; tier?: string; status: LobbyStatus; since: number; at: number; dev?: boolean }
 export interface LiveSetup {
   liveId: string;
   matchId: string;
   targets: Target[];
   role: 'a' | 'b';
-  opponent: { lid: string; name: string; rating: number };
+  opponent: { lid: string; name: string; rating: number; tier?: string };
 }
 export type Phase = 'offline' | 'idle' | 'searching' | 'pairing' | 'live';
 export interface LobbyState {
@@ -102,7 +102,7 @@ function syncPresence() {
   const ps = channel.presenceState<LobbyPlayer>();
   const inPresence = new Set<string>();
   for (const metas of Object.values(ps)) {
-    for (const m of metas) if (m?.lid) { inPresence.add(m.lid); upsert({ lid: m.lid, name: m.name, rating: m.rating, status: m.status, since: m.since, at: m.at ?? 0, dev: m.dev }); }
+    for (const m of metas) if (m?.lid) { inPresence.add(m.lid); upsert({ lid: m.lid, name: m.name, rating: m.rating, tier: m.tier, status: m.status, since: m.since, at: m.at ?? 0, dev: m.dev }); }
   }
   const now = Date.now();
   for (const [lid, p] of known) if (!inPresence.has(lid) && lid !== lobbyId && now - p.seen > STALE_MS) known.delete(lid);
@@ -146,7 +146,7 @@ function requeue() {
 
 function opponentInfo(lid: string) {
   const p = state.players.find((x) => x.lid === lid);
-  return { lid, name: p?.name ?? 'Opponent', rating: p?.rating ?? 0 };
+  return { lid, name: p?.name ?? 'Opponent', rating: p?.rating ?? 1000, tier: p?.tier };
 }
 
 // Creator: the invited player accepted -> start a real match, register it as live, tell them.
@@ -230,18 +230,15 @@ function connect() {
       if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') set({ connected: false });
     });
 
-  // Rating = trophy rating (misi_players.rating, server-written). Used for nearest-rating pairing.
-  void (async () => {
-    const { data } = await supabase!.from('misi_players').select('rating').eq('id', await playerId()).maybeSingle();
-    if (typeof data?.rating === 'number') { meta.rating = data.rating; track(); }
-  })().catch(() => {});
+  // Name + trophy rating + tier (server-written rating). Rating drives nearest-rating pairing.
+  void myProfile().then((p) => { meta.name = p.name; meta.rating = p.rating; meta.tier = p.tier; track(); });
 }
 
 /** Join the queue. Resolves to a human match or the bot within ~2 s. */
 function play() {
   clearTimers();
   invitedTo = acceptedFrom = null;
-  meta.name = playerName();
+  void myProfile(true).then((p) => { meta.name = p.name; meta.rating = p.rating; meta.tier = p.tier; if (state.phase === 'searching') track(); });
   // Not connected yet: still 'searching'; the SUBSCRIBED handler tracks my queue status.
   meta.status = 'queue';
   meta.since = Date.now();

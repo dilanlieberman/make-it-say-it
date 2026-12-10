@@ -31,3 +31,10 @@
 .live-board b { text-align: right; color: var(--green); font-variant-numeric: tabular-nums; }
 .live-final .me b { color: var(--green); }
 .live-final { flex-wrap: wrap; }
+.live-sub { font-size: 12px; color: var(--muted); font-weight: 600; }
+.live-splash { flex-direction: row; gap: 12px; animation: fade .2s ease; }
+.live-splash-side { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.live-splash-name { font-size: clamp(20px, 6vw, 32px); font-weight: 900; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-splash-rating { font-size: 20px; font-weight: 800; color: var(--green); }
+.live-splash-mid { display: flex; flex-direction: column; align-items: center; }
+.live-splash-mid b { font-size: 40px; font-weight: 900; color: var(--green); margin-top: -8px; }

@@ -7,12 +7,13 @@ import { ask, finishMatch, supabase } from '../lib/api';
 import { Mascot } from '../mascot/Mascot';
 import { SCORING } from '../data/scoring';
 import type { MascotState, Target } from '../types';
-import { lobbyId, playerId, playerName } from './identity';
+import { lobbyId, myProfile, playerId, playerName, type Profile } from './identity';
 import { useLobby } from './lobby';
 import './live.css';
 
 const ROUND_SECONDS = SCORING.roundSeconds;
 const ROUNDS = SCORING.targetsPerMatch;
+const VS_SPLASH_MS = 2000; // Dilan: see who you're up against before round 1
 const OPP_SILENT_MS = 10000; // duel: no message from the opponent at all by then -> they left, you win (placeholder, tune live)
 const LEFT_GRACE_MS = 10000; // duel: opponent's presence gone this long -> they left, you win; back sooner = carry on (placeholder, tune live)
 
@@ -29,9 +30,38 @@ export function LiveMatch({ onExit, onSolo }: { onExit?: () => void; onSolo?: ()
     return () => leave();
   }, [play, leave]);
 
+  // 2 s VS splash the moment a human is found, then round 1.
+  const [splashDone, setSplashDone] = useState<string | null>(null);
+  const [me, setMe] = useState<Profile | null>(null);
+  const liveId = lobby.live?.liveId;
+  useEffect(() => {
+    if (!liveId) return;
+    void myProfile().then(setMe);
+    const t = setTimeout(() => setSplashDone(liveId), VS_SPLASH_MS);
+    return () => clearTimeout(t);
+  }, [liveId]);
+
+  if (phase === 'live' && lobby.live && splashDone !== lobby.live.liveId) {
+    const o = lobby.live.opponent;
+    return (
+      <div className="screen center live-splash">
+        <div className="live-splash-side">
+          <span className="live-splash-name">{me?.name ?? 'You'}</span>
+          <span className="live-splash-rating">🏆 {me?.rating ?? '…'}</span>
+          <span className="muted small">{me?.tier ?? ''}</span>
+        </div>
+        <div className="live-splash-mid"><Mascot state="talking" size={110} /><b>VS</b></div>
+        <div className="live-splash-side">
+          <span className="live-splash-name">{o.name}</span>
+          <span className="live-splash-rating">🏆 {o.rating}</span>
+          <span className="muted small">{o.tier ?? ''}</span>
+        </div>
+      </div>
+    );
+  }
   if (phase === 'live' && lobby.live) {
     const l = lobby.live;
-    return <LiveGame key={l.liveId} matchId={l.matchId} targets={l.targets} channel={`misi-match:${l.liveId}`} liveId={l.liveId} names={{ [l.opponent.lid]: l.opponent.name }} onAgain={again} onExit={onExit} />;
+    return <LiveGame key={l.liveId} subtitles={{ [l.opponent.lid]: `🏆 ${l.opponent.rating}${l.opponent.tier ? ` · ${l.opponent.tier}` : ''}` }} matchId={l.matchId} targets={l.targets} channel={`misi-match:${l.liveId}`} liveId={l.liveId} names={{ [l.opponent.lid]: l.opponent.name }} onAgain={again} onExit={onExit} />;
   }
   const searching = lobby.players.filter((p) => p.status === 'queue' && p.lid !== lobby.me);
   const others = Math.max(0, lobby.online - 1);
@@ -63,6 +93,7 @@ export function LiveGame(props: {
   channel: string | null;          // realtime channel shared with the other player(s); null = vs the mascot bot
   liveId?: string;                 // duel: misi_live_matches id (used to record a forfeit)
   names?: Record<string, string>;  // lobbyId -> display name, when known up front
+  subtitles?: Record<string, string>; // lobbyId -> e.g. "🏆 1040 · Silver" under their name
   mode?: 'duel' | 'room';
   againLabel?: string;
   onAgain: () => void;
@@ -95,6 +126,7 @@ export function LiveGame(props: {
   const me = useRef<Progress>({ lid: lobbyId, name: playerName(), round: 0, total: 0, landed: false, tries: 0 });
   const chan = useRef<RealtimeChannel | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { void myProfile().then((p) => { me.current = { ...me.current, name: p.name }; }); }, []);
 
   const broadcast = useCallback(() => {
     void chan.current?.send({ type: 'broadcast', event: 'progress', payload: { ...me.current } });
@@ -264,6 +296,7 @@ export function LiveGame(props: {
           <span className="live-vs-word">vs</span>
           <div className="live-side right">
             <span className="live-name">{isBot ? 'Mascot bot' : one ? nameOf(one) : Object.values(props.names ?? {})[0] ?? 'Opponent'}</span>
+            {!isBot && <span className="live-sub">{(one && props.subtitles?.[one.lid]) ?? Object.values(props.subtitles ?? {})[0] ?? ''}</span>}
             <span className="live-score">{isBot ? '🤖' : one?.total ?? 0}</span>
             {!isBot && (one ? status(one) : <span className="live-tag dim">joining…</span>)}
           </div>
@@ -274,7 +307,7 @@ export function LiveGame(props: {
             .sort((a, b) => b.total - a.total)
             .map((p) => (
               <li key={p.lid} className={p.lid === lobbyId ? 'me' : ''}>
-                <span className="live-name">{p.lid === lobbyId ? 'You' : nameOf(p)}</span>
+                <span className="live-name">{p.lid === lobbyId ? 'You' : nameOf(p)}{p.lid !== lobbyId && props.subtitles?.[p.lid] && <span className="live-sub"> {props.subtitles[p.lid]}</span>}</span>
                 {p.lid === lobbyId ? (landed ? <span className="live-tag">landed it!</span> : <span />) : status(p)}
                 <b>{p.total}</b>
               </li>

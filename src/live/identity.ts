@@ -30,3 +30,21 @@ export function playerId(): Promise<string> {
   }
   return ready;
 }
+
+// My profile for live screens: claimed username (else saved name), trophy rating and tier.
+export interface Profile { name: string; rating: number; tier: string }
+let profileP: Promise<Profile> | null = null;
+export function myProfile(refresh = false): Promise<Profile> {
+  if (!profileP || refresh) {
+    profileP = (async () => {
+      const fallback: Profile = { name: playerName(), rating: 1000, tier: 'Bronze' };
+      if (!supabase) return fallback;
+      const { data } = await supabase.from('misi_players').select('name, username, rating').eq('id', await playerId()).maybeSingle();
+      const rating = typeof data?.rating === 'number' ? data.rating : fallback.rating;
+      const { data: tier } = await supabase.rpc('misi_tier', { p_rating: rating });
+      const t = typeof tier === 'string' ? tier : 'bronze';
+      return { name: data?.username || (data?.name && data.name !== 'Player' ? data.name : '') || fallback.name, rating, tier: t[0].toUpperCase() + t.slice(1) };
+    })().catch(() => ({ name: playerName(), rating: 1000, tier: 'Bronze' }));
+  }
+  return profileP;
+}
