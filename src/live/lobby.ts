@@ -17,7 +17,7 @@ const FALLBACK_MS = 2000;      // Dilan's rule: no human within ~2 s -> bot
 const START_TIMEOUT_MS = 3500; // joiner gave 'accept' but no 'start' arrived -> bot (placeholder, tune live)
 
 export type LobbyStatus = 'idle' | 'queue' | 'playing';
-export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number }
+export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number; at: number }
 export interface LiveSetup {
   liveId: string;
   matchId: string;
@@ -43,14 +43,33 @@ function set(patch: Partial<LobbyState>) {
 }
 
 let channel: RealtimeChannel | null = null;
-const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 0, status: 'idle', since: 0 };
+const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 0, status: 'idle', since: 0, at: Date.now() };
+// Merged view of everyone: presence is the source of who's online, but it lags ~1.5 s,
+// so status changes are also broadcast ('status') and the newest `at` wins.
+const known = new Map<string, LobbyPlayer & { seen: number }>();
+const STALE_MS = 5000; // broadcast-only entries not (yet) in presence are dropped after this
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let invitedTo: string | null = null;  // creator: who I invited
 let acceptedFrom: string | null = null; // joiner: whose invite I accepted
 
 function track() {
-  if (channel && state.connected) void channel.track({ ...meta });
+  meta.at = Date.now();
+  upsert(meta);
+  if (channel && state.connected) {
+    void channel.track({ ...meta });
+    send('status', { ...meta });
+  }
+}
+function upsert(p: LobbyPlayer) {
+  const cur = known.get(p.lid);
+  if (!cur || p.at >= cur.at) known.set(p.lid, { ...p, seen: Date.now() });
+  else cur.seen = Date.now();
+}
+function refresh() {
+  const players = [...known.values()].map(({ seen: _s, ...p }) => p);
+  set({ players, online: players.length });
+  tryPair();
 }
 function clearTimers() {
   clearTimeout(fallbackTimer);
@@ -60,11 +79,15 @@ function send(event: string, payload: Record<string, unknown>) {
   void channel?.send({ type: 'broadcast', event, payload: { ...payload, from: lobbyId } });
 }
 
-function readPresence(): LobbyPlayer[] {
-  if (!channel) return [];
+function syncPresence() {
+  if (!channel) return;
   const ps = channel.presenceState<LobbyPlayer>();
-  // One entry per lobbyId (a key can hold several metas briefly; take the newest).
-  return Object.values(ps).map((metas) => metas[metas.length - 1]).filter((p): p is LobbyPlayer & { presence_ref: string } => !!p?.lid);
+  const inPresence = new Set<string>();
+  for (const metas of Object.values(ps)) {
+    for (const m of metas) if (m?.lid) { inPresence.add(m.lid); upsert({ lid: m.lid, name: m.name, rating: m.rating, status: m.status, since: m.since, at: m.at ?? 0 }); }
+  }
+  const now = Date.now();
+  for (const [lid, p] of known) if (!inPresence.has(lid) && lid !== lobbyId && now - p.seen > STALE_MS) known.delete(lid);
 }
 
 // Deterministic greedy pairing: oldest queued player takes the nearest rating
@@ -145,12 +168,20 @@ async function join(opp: string, liveId: string, targetIds: string[]) {
 
 function connect() {
   if (channel || !supabase) return;
+  // supabase.channel() hands back an existing channel with the same topic (e.g. after a hot reload),
+  // which can't take new callbacks once subscribed: drop it first.
+  supabase.getChannels().filter((c) => c.topic === 'realtime:misi-lobby').forEach((c) => void supabase!.removeChannel(c));
   channel = supabase.channel('misi-lobby', { config: { presence: { key: lobbyId }, broadcast: { self: false } } });
   channel
-    .on('presence', { event: 'sync' }, () => {
-      const players = readPresence();
-      set({ players, online: players.length });
-      tryPair();
+    .on('presence', { event: 'sync' }, () => { syncPresence(); refresh(); })
+    .on('presence', { event: 'leave' }, ({ key }) => { if (key !== lobbyId) known.delete(key); refresh(); })
+    .on('broadcast', { event: 'status' }, ({ payload }) => {
+      const p = payload as LobbyPlayer;
+      const isNewQueue = p.status === 'queue' && known.get(p.lid)?.status !== 'queue';
+      upsert(p);
+      // A newcomer joined the queue: tell them about me right away (presence would take ~1.5 s).
+      if (isNewQueue && meta.status === 'queue') send('status', { ...meta });
+      refresh();
     })
     .on('broadcast', { event: 'invite' }, ({ payload }) => {
       if (payload.to !== lobbyId || state.phase !== 'searching') return;
@@ -176,7 +207,7 @@ function connect() {
       void join(payload.from, payload.liveId, payload.targetIds ?? []);
     })
     .subscribe((s) => {
-      if (s === 'SUBSCRIBED') { set({ connected: true }); track(); }
+      if (s === 'SUBSCRIBED') { set({ connected: true }); track(); refresh(); }
       if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') set({ connected: false });
     });
 
@@ -224,3 +255,6 @@ export function useLobby() {
   const s = useSyncExternalStore(subscribe, snapshot, snapshot);
   return { ...s, play, leave };
 }
+
+// Dev-only handle for testing two tabs: window.__misiLobby.state() / .play()
+if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__misiLobby = { state: () => state, play, leave };
