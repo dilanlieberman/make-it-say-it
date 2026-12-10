@@ -60,7 +60,10 @@ function AuthPopover({ auth, name, onClose }: { auth: AuthState; name: string | 
     if (!/^\S+@\S+\.\S+$/.test(v)) { setErr('Enter a valid email'); return; }
     setBusy(true); setErr(null);
     try { await setEmail(v); onClose(); }
-    catch (x) { setErr(x instanceof Error && /taken/i.test(x.message) ? 'That email is already used.' : 'Couldn’t save it. Try again.'); }
+    catch (x) {
+      const m = x instanceof Error ? x.message : '';
+      setErr(/taken/i.test(m) ? 'That email is already used.' : /invalid/i.test(m) ? 'That email doesn’t look right.' : /sign in/i.test(m) ? 'Still connecting. Try again in a second.' : 'Couldn’t save it. Try again.');
+    }
     finally { setBusy(false); }
   }
 
