@@ -50,9 +50,28 @@ const LOOK: Partial<Record<MascotState, [number, number]>> = {
   sad: [-1, 4],
 };
 
-function Eye({ e, state }: { e: (typeof EYES)[number]; state: MascotState }) {
+// 5-point star path centred on (cx, cy).
+function star(cx: number, cy: number, r: number) {
+  const pts = Array.from({ length: 10 }, (_, i) => {
+    const a = (Math.PI / 5) * i - Math.PI / 2;
+    const rr = i % 2 ? r * 0.45 : r;
+    return `${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`;
+  });
+  return `M${pts.join(' L')}Z`;
+}
+
+function Eye({ e, state, rare }: { e: (typeof EYES)[number]; state: MascotState; rare: boolean }) {
   const lidFill = e.half === 'tl' ? 'var(--mm-c)' : 'var(--mm-c2)';
   const [lx, ly] = LOOK[state] ?? [0, 0];
+  if (state === 'exploding' && rare) {
+    // Star-struck eyes for a One in a Krillion hit.
+    return (
+      <g className="mm-star-eye">
+        <path d={star(e.x, e.y, 12)} fill={INK} />
+        <path d={star(e.x, e.y, 7.5)} fill="#fff" />
+      </g>
+    );
+  }
   if (state === 'exploding') {
     // Squeezed-shut "^" carved into the bolt.
     return (
@@ -142,19 +161,33 @@ const ARCS = [
   'M50 120 l-3 9 l-5 -3 l-3 9',
 ];
 
-export function Mascot({ state, line, size = 340 }: { state: MascotState; line?: string; size?: number }) {
+export function Mascot({
+  state,
+  line,
+  size = 340,
+  rare = false,
+}: {
+  state: MascotState;
+  line?: string;
+  size?: number;
+  /** "One in a Krillion" hit (rarity 100): only changes the 'exploding' reaction. */
+  rare?: boolean;
+}) {
+  const krillion = rare && state === 'exploding';
+  const particles = krillion ? PARTICLES * 2 : PARTICLES;
   const uid = useId().replace(/:/g, '');
-  const color = MASCOT_COLORS[state];
+  const color = krillion ? '#E879F9' : MASCOT_COLORS[state];
   const vars = {
     width: size,
     '--mm-size': `${size}px`,
     '--mm-c': color,
-    '--mm-c2': `color-mix(in srgb, ${color} 72%, #000)`,
-    '--mm-glow': `color-mix(in srgb, ${color} 45%, #fff)`,
+    // Derived from --mm-c so the rare rainbow cycle (which animates --mm-c) recolours everything.
+    '--mm-c2': 'color-mix(in srgb, var(--mm-c) 72%, #000)',
+    '--mm-glow': 'color-mix(in srgb, var(--mm-c) 45%, #fff)',
   } as CSSProperties;
 
   return (
-    <div className={`mm-root mm-${state}`} style={vars}>
+    <div className={`mm-root mm-${state}${krillion ? ' mm-rare' : ''}`} style={vars}>
       {/* key replays the bubble pop for each new line */}
       {line && (
         <div key={`${state}-${line}`} className="mm-bubble" role="status" aria-live="polite">
@@ -162,21 +195,23 @@ export function Mascot({ state, line, size = 340 }: { state: MascotState; line?:
         </div>
       )}
       {/* key on state remounts the stage so the explosion replays every time */}
-      <div key={state} className="mm-stage">
+      <div key={`${state}-${krillion}`} className="mm-stage">
         {state === 'exploding' && (
           <>
             <div className="mm-flash" />
             <div className="mm-ring" />
             <div className="mm-ring mm-ring2" />
             <div className="mm-ring mm-ring3" />
-            {Array.from({ length: PARTICLES }).map((_, i) => (
+            {krillion && <div className="mm-krillion">ONE IN A KRILLION!</div>}
+            {Array.from({ length: particles }).map((_, i) => (
               <span
                 key={i}
                 className={`mm-particle ${i % 3 === 0 ? 'mm-particle-bolt' : ''}`}
                 style={
                   {
-                    '--a': `${(360 / PARTICLES) * i + (i % 2 ? 6 : -6)}deg`,
-                    '--d': `${size * (0.6 + ((i * 37) % 45) / 100)}px`,
+                    '--a': `${(360 / particles) * i + (i % 2 ? 6 : -6)}deg`,
+                    '--d': `${size * ((krillion ? 0.8 : 0.6) + ((i * 37) % 45) / 100)}px`,
+                    ...(krillion ? { '--pc': `hsl(${(i * 47) % 360} 95% 62%)` } : {}),
                     '--delay': `${0.32 + (i % 4) * 0.03}s`,
                   } as CSSProperties
                 }
@@ -215,7 +250,7 @@ export function Mascot({ state, line, size = 340 }: { state: MascotState; line?:
             <path d="M43 11 L13 50" stroke="#fff" strokeOpacity={0.6} strokeWidth={3} strokeLinecap="round" />
             <g className="mm-face">
               {EYES.map((e, i) => (
-                <Eye key={i} e={e} state={state} />
+                <Eye key={i} e={e} state={state} rare={rare} />
               ))}
               <Mouth state={state} />
               {(state === 'idle' || state === 'talking' || state === 'exploding') && (
