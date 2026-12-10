@@ -19,7 +19,7 @@ type Api = {
 };
 export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
 // Fields C is adding to shared types; read defensively
-export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string };
+export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string; degraded?: boolean };
 export type RowExtra = { cardUrl?: string };
 
 const apiMods = import.meta.glob('../lib/api.ts', { eager: true }) as Record<string, Partial<Api>>;

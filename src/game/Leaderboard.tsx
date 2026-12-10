@@ -25,7 +25,7 @@ export function Leaderboard({ highlight, highlightRank, big, limit = 10 }: { hig
       {!rows ? <p className="muted">Loading…</p> : rows.length === 0 ? <p className="muted">No scores yet. Be first.</p> : (
         <ol>
           {rows.map((r, i) => (
-            <li key={r.name} className={r.name === highlight || i + 1 === highlightRank ? 'me' : ''}>
+            <li key={i} className={r.name === highlight || i + 1 === highlightRank ? 'me' : ''}>
               <span className="pos">{i + 1}</span>
               {r.cardUrl ? <img className="thumb" src={r.cardUrl} alt="" loading="lazy" /> : <span className="thumb" />}
               <span className="name">{r.name}</span>

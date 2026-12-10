@@ -123,6 +123,13 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     try {
       const res = await api.ask({ targetId: targets[round].id, clue: c, attempt: attempts.length + 1, matchId });
       if (roundOver.current) return; // timer ran out mid-request
+      if ((res as AskExtra).degraded) {
+        // Model overloaded: not the player's fault, so the attempt doesn't count
+        setMascot('idle');
+        setLine(undefined);
+        setHint('⚡ Mascot overloaded, try again. That one didn’t count.');
+        return;
+      }
       setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score, rarity: res.rarity, similar: (res as AskExtra).similar }]);
       // Best clue for the share card: landed clues beat misses, then rarer wins
       if (res.hit && res.rarity >= 100) setKrillions((k) => k + 1);
@@ -267,18 +274,21 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
     const n = name.trim().slice(0, 20);
     if (!n || saving) return;
     setSaving(true);
-    localStorage.setItem(NAME_KEY, n);
     try {
       try {
         await api.claimName?.(n); // Auth: name saved on the anon user
       } catch (err) {
-        if (err instanceof Error && /taken/i.test(err.message)) { setNameError('That name is taken. Try another.'); return; }
+        setNameError(err instanceof Error && /taken/i.test(err.message) ? 'Name taken, pick another.' : 'Couldn’t save your name. Try again.');
+        return;
       }
+      localStorage.setItem(NAME_KEY, n);
       setMyName(n);
       const r = await api.finishMatch(matchId, n);
       setSaved({ total: r.total || total, rank: r.rank });
       recordRank(r.rank);
       setLbKey((k) => k + 1);
+    } catch {
+      setNameError('Couldn’t save your score. Try again.');
     } finally {
       setSaving(false);
     }
