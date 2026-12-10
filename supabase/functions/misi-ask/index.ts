@@ -54,14 +54,22 @@ function anthropicHeaders(): Record<string, string> {
   return h;
 }
 
-// Fallback when the AI call fails: the round keeps going with a random wrong word.
-const FALLBACK_WORDS = ['banana', 'jupiter', 'paris', 'caesar', 'oxygen', 'everest', 'mars', 'london', 'penguin', 'volcano'];
-const fallbackWord = () => FALLBACK_WORDS[Math.floor(Math.random() * FALLBACK_WORDS.length)];
 
 // Sonnet/Opus 5.5 think by default (eats max_tokens): 'between_tools' turns that off. Haiku rejects the param.
 const THINKING = /sonnet|opus/.test(MODEL) ? { thinking: { type: 'between_tools' } } : { thinking: { type: 'disabled' } };
 
+// One retry on transient failures (429 / 5xx / network / empty reply): they are intermittent and usually clear at once.
 async function claude(system: string, user: string, maxTokens: number): Promise<string> {
+  try {
+    return await claudeOnce(system, user, maxTokens);
+  } catch (e) {
+    if ((e as { permanent?: boolean }).permanent) throw e;
+    console.error('claude retry after:', String((e as Error).message).slice(0, 120));
+    return await claudeOnce(system, user, maxTokens);
+  }
+}
+
+async function claudeOnce(system: string, user: string, maxTokens: number): Promise<string> {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: anthropicHeaders(),
@@ -71,7 +79,10 @@ async function claude(system: string, user: string, maxTokens: number): Promise<
   if (!r.ok) {
     const body = await r.text();
     console.error('anthropic error', r.status, body.slice(0, 500));
-    throw new Error(`anthropic ${r.status}: ${body.slice(0, 200)}`);
+    const err = new Error(`anthropic ${r.status}: ${body.slice(0, 200)}`);
+    // 4xx other than 429 won't fix itself on retry.
+    if (r.status >= 400 && r.status < 500 && r.status !== 429) Object.assign(err, { permanent: true });
+    throw err;
   }
   const d = await r.json();
   const text = (d.content ?? []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('').trim();
@@ -250,9 +261,8 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   } catch (e) {
     // AI down: answer with a wrong word, score nothing, and don't use up the attempt.
     console.error('misi-ask AI fallback:', e);
-    let word = fallbackWord();
-    while (target.accept.includes(word)) word = fallbackWord();
-    const r: AskResult = { answer: word, hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'thinking' };
+    // No fake answer: '...' + degraded so the UI shows "try again" (attempt not counted).
+    const r: AskResult = { answer: '...', hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'thinking' };
     // degraded = the AI failed; UI should say so and let the player retry.
     return json({ ...r, degraded: true, reason: 'Mascot overloaded, try again', cause: String((e as Error).message ?? e).slice(0, 80) });
   }
