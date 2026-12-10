@@ -3,14 +3,19 @@ import { Home } from './game/Home';
 import { RulesCard, rulesSeen } from './game/RulesCard';
 import { Leaderboard } from './game/Leaderboard';
 import { useEffect, useState } from 'react';
-import { LiveMatch } from './live';
+import * as Live from './live';
+import type { ComponentType } from 'react';
 import { startSession, useMe, usePresence } from './game/session';
 import { SITE_HOST } from './game/site';
 import { QR } from './game/QR';
 
 // ?screen=1 → projector leaderboard; ?board=1 → board tab; ?live=1 → live 1v1; ?play=1 → straight into a battle
 const params = new URLSearchParams(location.search);
-type View = 'home' | 'rules' | 'game' | 'board' | 'live';
+type View = 'home' | 'rules' | 'game' | 'board' | 'live' | 'room';
+
+// Private rooms come from session E (src/live). Until it exports HostRoom, the button shows a placeholder.
+const HostRoom = (Live as unknown as { HostRoom?: ComponentType<{ code?: string; onExit: () => void }> }).HostRoom;
+const roomCode = params.get('room') ?? undefined; // ?room=CODE joins a friend's room
 
 function HeaderStatus() {
   const me = useMe();
@@ -23,7 +28,7 @@ function HeaderStatus() {
   );
 }
 
-const initialView: View = params.get('live') ? 'live' : params.get('board') ? 'board' : params.get('play') ? (rulesSeen() ? 'game' : 'rules') : 'home';
+const initialView: View = roomCode ? 'room' : params.get('live') ? 'live' : params.get('board') ? 'board' : params.get('play') ? (rulesSeen() ? 'game' : 'rules') : 'home';
 
 export default function App() {
   useEffect(() => { startSession(); }, []); // Auth: anonymous sign-in on load
@@ -53,7 +58,7 @@ export default function App() {
 
   return (
     <div className="app">
-      {view !== 'home' && view !== 'rules' && <nav className="top">
+      {view !== 'home' && view !== 'rules' && view !== 'room' && <nav className="top">
         <div>
           <div className="brand" onClick={home}>Make It <span>Say It</span></div>
           <HeaderStatus />
@@ -61,11 +66,14 @@ export default function App() {
         {view === 'game' && <button className="link" onClick={home} aria-label="Quit to home">✕</button>}
         {view === 'board' && <button className="link" onClick={home}>← Home</button>}
       </nav>}
-      {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} onBoard={() => setView('board')} />}
+      {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} onBoard={() => setView('board')} onRoom={() => setView('room')} />}
+      {view === 'room' && (HostRoom
+        ? <HostRoom code={roomCode} onExit={home} />
+        : <div className="screen center"><h2 className="h3-name">Private rooms are landing shortly</h2><p className="muted">Host a room, share the code, play your friends.</p><button className="primary" onClick={home}>Back</button></div>)}
       {view === 'rules' && <RulesCard onGo={() => setView('game')} />}
       {view === 'game' && <Game key={matchKey} onHome={home} onLive={() => setView('live')} />}
       {view === 'board' && <div className="screen"><Leaderboard /></div>}
-      {view === 'live' && <LiveMatch onExit={home} />}
+      {view === 'live' && <Live.LiveMatch onExit={home} />}
     </div>
   );
 }
