@@ -43,8 +43,21 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+const ASK_TIMEOUT_MS = 12000;
+// 12 s cap: past that, the round shows the mascot as overloaded instead of hanging.
 async function real_ask(input: { targetId: string; clue: string; attempt: number; matchId: string }): Promise<AskResult> {
-  return call<AskResult>({ ...input });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<AskResult>((resolve) => {
+    timer = setTimeout(() => resolve({
+      answer: '...', hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'thinking',
+      degraded: true, reason: 'Mascot overloaded, try again',
+    } as AskResult), ASK_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([call<AskResult>({ ...input }), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function real_startMatch(playerName: string, targetIds?: string[]): Promise<{ matchId: string; targets: Target[] }> {
@@ -95,12 +108,13 @@ const URL_create = (b: Blob) => globalThis.URL.createObjectURL(b);
 export const uploadCard = USE_MOCK ? mock_uploadCard : real_uploadCard;
 
 // ───────────── realtime: live leaderboard + clue feed ─────────────
-// Fires onChange whenever any match row changes (a match finishing moves the leaderboard).
+// Fires onChange whenever a match finishes (that's what moves the leaderboard).
 export function subscribeLeaderboard(onChange: () => void): () => void {
   if (USE_MOCK || !supabase) return () => {};
+  // A DB trigger broadcasts on 'misi-leaderboard' whenever a match finishes (base tables are private now).
   const ch = supabase
-    .channel(`misi-lb-${Math.random().toString(36).slice(2)}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'misi_matches' }, () => onChange())
+    .channel('misi-leaderboard')
+    .on('broadcast', { event: 'changed' }, () => onChange())
     .subscribe();
   return () => { supabase!.removeChannel(ch); };
 }

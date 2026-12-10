@@ -34,7 +34,11 @@ async function playerId(req: Request, fallback?: string): Promise<string | null>
     const { data } = await db.auth.getUser(token);
     if (data.user) return data.user.id;
   }
-  return fallback && UUID.test(fallback) ? fallback : null;
+  // Fallback (no user JWT): a client-made id. Never accept the id of a real auth user that way,
+  // since uids are visible in public card URLs; those players must send their own JWT.
+  if (!fallback || !UUID.test(fallback)) return null;
+  const { data } = await db.auth.admin.getUserById(fallback);
+  return data?.user ? null : fallback;
 }
 
 // Workspace header only when the ANTHROPIC_WORKSPACE_ID secret is set.
@@ -89,6 +93,8 @@ function parseJson<T>(raw: string): T | null {
 async function candidatesFor(clue: string, retry = true): Promise<string[]> {
   const raw = await claude(CANDIDATES_SYSTEM, `Clue: ${clue}`, 60);
   const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
+  // Valid JSON with no candidates = clue too vague to answer: a normal miss, not an outage.
+  if (Array.isArray(list) && list.length === 0) return [];
   const out = (Array.isArray(list) ? list : []).filter((c): c is string => typeof c === 'string' && c.trim() !== '')
     .map((c) => c.replace(/[."!?]/g, '').trim().slice(0, 60));
   if (!out.length) {
@@ -122,6 +128,7 @@ async function targetIndexes(target: Target, cands: string[]): Promise<Set<numbe
 // Fight back, decided on the server: several answers fit and the target is one of them ->
 // say the most likely OTHER one. Exactly one fits -> say it (a hit if it's the target).
 function decide(cands: string[], targetIdx: Set<number>): { answer: string; hit: boolean } {
+  if (cands.length === 0) return { answer: 'Huh?', hit: false };
   if (cands.length === 1) return { answer: cands[0], hit: targetIdx.has(0) };
   const other = cands.findIndex((_, i) => !targetIdx.has(i));
   if (other >= 0) return { answer: cands[other], hit: false };
