@@ -222,7 +222,7 @@ function MatchEnd({ matchId, total, results, onAgain }: { matchId: string; total
         <button className="ghost" onClick={share}>Share</button>
       </div>
 
-      <Leaderboard key={lbKey} highlight={saved ? name.trim() : undefined} />
+      <Leaderboard key={lbKey} highlightRank={saved?.rank} />
     </div>
   );
 }

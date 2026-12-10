@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { LeaderboardRow } from '../types';
 import { api } from './deps';
 
-export function Leaderboard({ highlight, big, limit = 10 }: { highlight?: string; big?: boolean; limit?: number }) {
+export function Leaderboard({ highlight, highlightRank, big, limit = 10 }: { highlight?: string; highlightRank?: number; big?: boolean; limit?: number }) {
   const [rows, setRows] = useState<LeaderboardRow[] | null>(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function Leaderboard({ highlight, big, limit = 10 }: { highlight?: string
       {!rows ? <p className="muted">Loading…</p> : rows.length === 0 ? <p className="muted">No scores yet. Be first.</p> : (
         <ol>
           {rows.map((r, i) => (
-            <li key={r.name + i} className={r.name === highlight ? 'me' : ''}>
+            <li key={r.name + i} className={r.name === highlight || i + 1 === highlightRank ? 'me' : ''}>
               <span className="pos">{i + 1}</span>
               <span className="name">{r.name}</span>
               <span className="pts">{r.total}</span>
