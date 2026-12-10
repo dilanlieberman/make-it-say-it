@@ -40,9 +40,9 @@ export const TEST_CLUES: TestClueSet[] = [
     precise: ['Dwarf planet demoted in 2006', 'Dwarf planet New Horizons flew past in 2015', 'Largest Kuiper belt dwarf planet, discovered 1930'],
   },
   {
-    targetId: 'ouagadougou',
-    vague: ['African capital', 'City in West Africa', 'Capital city'],
-    precise: ['Capital of Burkina Faso', 'Burkina Faso largest city', 'City hosting the FESPACO film festival'],
+    targetId: 'pompeii',
+    vague: ['Ancient city', 'Roman ruins', 'Italian tourist site'],
+    precise: ['Roman city buried by Vesuvius in AD 79', 'City preserved under volcanic ash near Naples', 'Town where Vesuvius froze people in plaster casts'],
   },
   {
     targetId: 'tardigrade',
@@ -50,13 +50,13 @@ export const TEST_CLUES: TestClueSet[] = [
     precise: ['Water bear', 'Eight-legged micro-animal that survives space vacuum', 'Phylum Tardigrada animal'],
   },
   {
-    targetId: 'thimphu',
+    targetId: 'kathmandu',
     vague: ['Asian capital', 'Himalayan city', 'Mountain capital'],
-    precise: ['Capital of Bhutan', 'Bhutanese capital city', 'Capital city with no traffic lights, in Bhutan'],
+    precise: ['Capital of Nepal', 'Nepalese capital city', 'City where Everest expeditions fly in, capital of Nepal'],
   },
   {
-    targetId: 'ytterbium',
-    vague: ['Chemical element', 'Rare earth metal', 'Metal'],
-    precise: ['Element 70', 'Element with symbol Yb', 'Lanthanide named after Ytterby, after yttrium, terbium and erbium'],
+    targetId: 'platypus',
+    vague: ['Australian animal', 'Strange mammal', 'Water animal'],
+    precise: ['Egg-laying mammal with a duck bill', 'Venomous Australian monotreme with a beaver tail and duck bill', 'Duck-billed monotreme'],
   },
 ];

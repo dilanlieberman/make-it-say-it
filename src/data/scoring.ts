@@ -27,7 +27,7 @@ export const SCORING = {
   truthFailScore: 0, // placeholder, tune live: false clue scores this
   roundSeconds: 30, // placeholder, tune live
   targetsPerMatch: 3, // placeholder, tune live
-  // how likely each tier is to be picked for a match (relative weights)
+  // SUPERSEDED by ranks.ts (rank decides the tier mix). Kept so old imports still compile.
   tierWeights: {
     bronze: 4, // placeholder, tune live
     silver: 3, // placeholder, tune live
