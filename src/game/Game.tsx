@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MascotState, Target } from '../types';
 import { api, type AskExtra } from './deps';
-import { RarityBadge } from './Rarity';
+import { RarityBadge, rarityInfo } from './Rarity';
 import { ResultCard } from './ResultCard';
 import { setMyName, useMe } from './session';
 import { recordMatch, recordRank } from './stats';
@@ -32,6 +32,10 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   const [roundResults, setRoundResults] = useState<number[]>([]);
   const [best, setBest] = useState<BestClue>(null);
   const [krillions, setKrillions] = useState(0);
+  // Teaching moments: hit/timeout banner, miss reason, round splash
+  const [banner, setBanner] = useState<{ kind: 'hit' | 'timeout'; title: string; chips: string[] } | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [splash, setSplash] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const roundOver = useRef(false);
   const roundRef = useRef(0);
@@ -68,6 +72,8 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setClue('');
     setMascot('idle');
     setLine(undefined);
+    setBanner(null);
+    setHint(null);
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
@@ -85,7 +91,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     if (roundOver.current) return;
     roundOver.current = true;
     setRoundResults((r) => [...r, points]);
-    if (points === 0) { setMascot('smug'); setLine("Time's up. Too easy."); }
+    if (points === 0) {
+      setMascot('smug');
+      setLine("Time's up. Too easy.");
+      setBanner({ kind: 'timeout', title: 'Time!', chips: [`The word was ${targets[roundRef.current]?.word ?? ''}`] });
+    }
     setPhase('between');
     setTimeout(() => {
       const next = roundRef.current + 1;
@@ -94,7 +104,10 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       setRound(next);
       beginRound();
       setPhase('playing');
-    }, points > 0 ? 1600 : 1400);
+      // Round splash: "Round 2 · Silver"
+      setSplash(`Round ${next + 1} · ${targets[next]?.tier ?? ''}`);
+      setTimeout(() => setSplash(null), 1000);
+    }, points > 0 ? 2400 : 2000);
   }
 
   async function submit(e: React.FormEvent) {
@@ -119,10 +132,24 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         setTotal((t) => t + res.score);
         setPop(res.score);
         setTimeout(() => setPop(null), 1400);
+        // Break the score down so players learn what earns points
+        const n = attempts.length + 1;
+        const words = c.split(/\s+/).length;
+        const r = rarityInfo(res.rarity);
+        setBanner({ kind: 'hit', title: `Nailed it +${res.score}`, chips: [
+          n === 1 ? '×3 first try' : n === 2 ? '×2 second try' : '×1',
+          `${r.icon} ${r.label}`,
+          `${words} word${words === 1 ? '' : 's'}`,
+        ] });
         endRound(res.score || 1);
       } else {
         setTimeout(() => { if (!roundOver.current) setMascot(res.mascotState === 'exploding' ? 'dodging' : res.mascotState); }, 700);
         if (!res.truthful) setTimeout(() => setLine(`${res.answer} (that clue isn't true!)`), 700);
+        setHint(!res.truthful
+          ? '✗ That clue isn’t true, so it scores 0. Keep it factual.'
+          : res.mascotState === 'dodging'
+            ? '😏 Too vague: it picked another answer. Be more specific.'
+            : '✗ Not it. Try a sharper clue.');
         inputRef.current?.focus();
       }
     } catch {
@@ -164,6 +191,14 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       <div className="timer"><div className="timer-bar" style={{ width: `${(timeLeft / ROUND_SECONDS) * 100}%` }} /></div>
       <div className={`time ${timeLeft <= 5 ? 'urgent' : ''}`}>{timeLeft}s</div>
 
+      {splash && <div className="splash"><span>{splash}</span></div>}
+      {banner && (
+        <div className={`banner banner-${banner.kind}`}>
+          <div className="banner-title">{banner.title}</div>
+          <div className="banner-chips">{banner.chips.map((c) => <span key={c}>{c}</span>)}</div>
+        </div>
+      )}
+
       <div className="mascot-zone">
         <MascotView state={mascot} line={line} size={180} />
         {pop !== null && <div className="pop">+{pop}</div>}
@@ -172,6 +207,8 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       {round === 0 && attempts.length === 0 && mascot === 'idle' && (
         <p className="howto">Give a clue. The mascot answers in <b>one word</b>. Vague clue? It dodges. Get it to say the word.</p>
       )}
+
+      {hint && phase === 'playing' && <div className="hint" key={attempts.length}>{hint}</div>}
 
       <ul className="attempts">
         {attempts.map((a, i) => (

@@ -183,3 +183,18 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .battle-dock .battle-sub { width: 96px; font-size: 16px; line-height: 1.1; }
 
 @keyframes fadein { from { opacity: 0; } } /* no transform: keeps position:fixed docks anchored to the viewport */
+
+/* Teaching moments */
+.game { position: relative; }
+.banner { position: absolute; left: 12px; right: 12px; top: 60%; z-index: 20; text-align: center; padding: 14px; border-radius: 20px; border: 3px solid #000; box-shadow: 0 6px 0 #000; animation: slam .35s cubic-bezier(.2,1.6,.4,1); }
+.banner-hit { background: linear-gradient(#5be3a6, var(--green)); color: #06130d; }
+.banner-timeout { background: linear-gradient(#ff8a8a, #e04848); color: #fff; }
+.banner-title { font-family: var(--game); font-size: 40px; line-height: 1.1; }
+.banner-chips { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.banner-chips span { background: rgba(0,0,0,.22); border-radius: 999px; padding: 3px 10px; font-weight: 700; font-size: 14px; animation: reward .4s both; }
+.banner-chips span:nth-child(2) { animation-delay: .15s; } .banner-chips span:nth-child(3) { animation-delay: .3s; }
+.hint { text-align: center; font-size: 14px; font-weight: 600; color: var(--gold); background: rgba(255,200,61,.1); border: 1px solid rgba(255,200,61,.3); border-radius: 10px; padding: 6px 10px; animation: dodge-in .35s ease; }
+.splash { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; pointer-events: none; background: rgba(0,0,0,.55); animation: fadeout 1s ease forwards; }
+.splash span { font-family: var(--game); font-size: 46px; text-transform: capitalize; color: var(--text); text-shadow: 0 4px 0 #000; animation: slam .35s cubic-bezier(.2,1.6,.4,1); }
+@keyframes dodge-in { 0% { transform: translateX(-12px); opacity: 0; } 60% { transform: translateX(6px); } }
+@keyframes fadeout { 70% { opacity: 1; } to { opacity: 0; } }
