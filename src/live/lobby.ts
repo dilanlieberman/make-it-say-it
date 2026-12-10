@@ -60,6 +60,8 @@ const HEARTBEAT_MS = 4000;   // while searching, re-broadcast my status this oft
 const FRESH_MS = 10000;      // only pair with queued players heard from within this window (placeholder, tune live)
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 let invitedAt = 0;
+let reconnectTries = 0;
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let creating = false, joining = false; // in-flight guards: never start two matches for one pairing
 let failStreak = 0; // consecutive pairing failures -> back off before re-queueing
 let challengeUntil = 0; // while my direct challenge is pending, don't auto-pair
@@ -248,8 +250,9 @@ function connect() {
   // supabase.channel() hands back an existing channel with the same topic (e.g. after a hot reload),
   // which can't take new callbacks once subscribed: drop it first.
   supabase.getChannels().filter((c) => c.topic === 'realtime:misi-lobby').forEach((c) => void supabase!.removeChannel(c));
-  channel = supabase.channel('misi-lobby', { config: { presence: { key: lobbyId }, broadcast: { self: false } } });
-  channel
+  const ch = supabase.channel('misi-lobby', { config: { presence: { key: lobbyId }, broadcast: { self: false } } });
+  channel = ch;
+  ch
     .on('presence', { event: 'sync' }, () => { syncPresence(); refresh(); })
     .on('presence', { event: 'leave' }, ({ key }) => { if (key !== lobbyId) known.delete(key); refresh(); })
     .on('broadcast', { event: 'status' }, ({ payload }) => {
@@ -289,9 +292,18 @@ function connect() {
       clearTimers(); // host delivered; join() falls back to the bot itself on error
       void join(payload.from, payload.liveId, payload.targetIds ?? []);
     })
-    .subscribe((s) => {
-      if (s === 'SUBSCRIBED') { set({ connected: true }); track(); refresh(); }
-      if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') set({ connected: false });
+    .subscribe((s, err) => {
+      console.info('[live] lobby', s, err ?? '');
+      if (channel !== ch) return; // an old channel we already replaced
+      if (s === 'SUBSCRIBED') { reconnectTries = 0; set({ connected: true }); track(); refresh(); }
+      if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') {
+        set({ connected: false });
+        // Drop it and build a fresh channel with back-off (1 s, 2 s, 4 s … max 15 s).
+        channel = null;
+        void supabase!.removeChannel(ch);
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, Math.min(15000, 1000 * 2 ** reconnectTries++));
+      }
     });
 
   // Name + trophy rating + tier (server-written rating). Rating drives nearest-rating pairing.
@@ -300,6 +312,7 @@ function connect() {
 
 /** Join the queue. Resolves to a human match or the bot within ~2 s. */
 function play() {
+  if (!channel) connect(); // e.g. after a dropped connection
   clearTimers();
   invitedTo = acceptedFrom = null;
   void myProfile(true).then((p) => { meta.name = p.name; meta.rating = p.rating; meta.tier = p.tier; if (state.phase === 'searching') track(); });
