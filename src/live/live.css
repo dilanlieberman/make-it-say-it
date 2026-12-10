@@ -15,3 +15,6 @@
 .live-final div { display: flex; flex-direction: column; align-items: center; }
 .live-final b { font-size: 32px; font-variant-numeric: tabular-nums; }
 .live-link { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 15px; margin-top: 6px; }
+.live-trophy { font-size: 28px; font-weight: 900; margin: 0; }
+.live-trophy.up { color: var(--green); }
+.live-trophy.down { color: var(--red); }

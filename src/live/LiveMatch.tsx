@@ -69,6 +69,8 @@ function BotGame({ onAgain, onExit }: { onAgain: () => void; onExit?: () => void
   return <LiveGame setup={null} matchId={m.matchId} targets={m.targets} onAgain={onAgain} onExit={onExit} />;
 }
 
+// finishMatch result; rating fields arrive once the backend returns them.
+type FinishResult = { total: number; rank: number; ratingBefore?: number; ratingAfter?: number; tier?: string; vs?: string };
 type Progress = { lid: string; name: string; round: number; total: number; landed: boolean; tries: number };
 type Attempt = { clue: string; answer: string; hit: boolean; score: number };
 
@@ -295,11 +297,12 @@ function LiveGame(props: {
 function LiveEnd({ matchId, total, opp, oppName, onAgain, onExit }: {
   matchId: string; total: number; opp: Progress | null; oppName?: string; onAgain: () => void; onExit?: () => void;
 }) {
-  const [rank, setRank] = useState<number | null>(null);
+  const [res, setRes] = useState<FinishResult | null>(null);
   useEffect(() => {
-    // Record the match on the leaderboard under the saved name.
-    finishMatch(matchId, playerName()).then((r) => setRank(r.rank)).catch(() => {});
+    // Record the match on the leaderboard under the saved name (server also moves the trophy rating).
+    finishMatch(matchId, playerName()).then((r) => setRes(r as FinishResult)).catch(() => {});
   }, [matchId]);
+  const delta = res?.ratingBefore != null && res.ratingAfter != null ? res.ratingAfter - res.ratingBefore : null;
 
   const oppTotal = opp?.total ?? 0;
   const verdict = !opp ? 'Match over' : total > oppTotal ? 'You win!' : total < oppTotal ? 'You lose' : 'Draw';
@@ -311,7 +314,8 @@ function LiveEnd({ matchId, total, opp, oppName, onAgain, onExit }: {
         <div><span className="muted small">You</span><b>{total}</b></div>
         {opp && <div><span className="muted small">{oppName ?? 'Opponent'}</span><b>{oppTotal}</b></div>}
       </div>
-      {rank !== null && <p className="muted">Leaderboard rank #{rank}</p>}
+      {delta !== null && <p className={`live-trophy ${delta >= 0 ? 'up' : 'down'}`}>{delta >= 0 ? '+' : ''}{delta} 🏆 <span className="muted small">{res!.ratingAfter}{res!.tier ? ` · ${res!.tier}` : ''}</span></p>}
+      {res && <p className="muted">Leaderboard rank #{res.rank}</p>}
       <button className="primary" onClick={onAgain}>Play live again</button>
       {onExit && <button className="live-link" onClick={onExit}>Back</button>}
     </div>
