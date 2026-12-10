@@ -8,7 +8,7 @@ Built live at Supabase Builder Day London, 10 Dec 2026. Public repo. Push small 
 - **Mascot fights back:** if the clue fits more than one answer, it deliberately gives a DIFFERENT valid answer. Vague = fail. Precise = win.
 - **Score** = rarity of your clue (vs everyone who has played that target) × precision (fewer words) × questions-used multiplier (1st try ×3, 2nd ×2, 3rd+ ×1). Gated by a **truth check**: a false clue scores 0.
 - **No banned words.** Difficulty comes from rarer targets: tiers `bronze` → `silver` → `gold` → `diamond`.
-- **Match** = 3 targets. Each round up to 30 s. Solo match is vs the mascot. Opening the app drops you straight into a match: no lobby, no waiting, ever.
+- **Match** = 3 targets. Each round up to 30 s. Solo match is vs the mascot. Opening the app shows a one-tap home screen (Dilan, 10 Dec: Clash-style stat bars, how-to-win tiles, Battle button) -> one tap = instant match vs the mascot; `?play=1` skips straight into a match. No waiting for other players, ever.
 - **Leaderboard** is core. Live 1v1 vs humans comes in phase 2 (bot fallback if nobody free).
 - **Mascot** = the Supabase logo (green bolt) as a character with emotions, a moving mouth, and it EXPLODES when you land the word.
 
