@@ -34,7 +34,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   const [pop, setPop] = useState<number | null>(null);
   const [roundResults, setRoundResults] = useState<number[]>([]);
   const [best, setBest] = useState<BestClue>(null);
-  const [krillions, setKrillions] = useState(0);
+  const [uniques, setUniques] = useState(0);
   // Teaching moments: hit/timeout banner, miss reason, round splash
   const [banner, setBanner] = useState<{ kind: 'hit' | 'timeout'; title: string; chips: string[]; meter?: { you: number; max: number; avg?: number; best?: number } } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setRoundResults([]);
     setRoundScores([]);
     setBest(null);
-    setKrillions(0);
+    setUniques(0);
     beginRound();
     setPhase('playing');
   }, []);
@@ -151,7 +151,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       if (stats) setGhost(stats);
       setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score, rarity: res.rarity, similar: (res as AskExtra).similar }]);
       // Best clue for the share card: landed clues beat misses, then rarer wins
-      if (res.hit && res.rarity >= 100) setKrillions((k) => k + 1);
+      if (res.hit && res.rarity >= 100) setUniques((k) => k + 1);
       if (res.hit) setBest((b) => (!b || res.rarity > b.rarity ? { clue: c, target: targets[round].word, rarity: res.rarity } : b));
       setMascot('talking');
       setLine(res.answer);
@@ -220,7 +220,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   }
 
   if (phase === 'done') {
-    return <MatchEnd matchId={matchId} total={total} results={roundResults} roundScores={roundScores} best={best} krillions={krillions} onAgain={start} onHome={onHome} onLive={onLive} />;
+    return <MatchEnd matchId={matchId} total={total} results={roundResults} roundScores={roundScores} best={best} uniques={uniques} onAgain={start} onHome={onHome} onLive={onLive} />;
   }
 
   const target = targets[round];
@@ -275,7 +275,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         {attempts.map((a, i) => (
           <li key={i} className={a.hit ? 'hit' : 'miss'}>
             <div><span className="clue">“{a.clue}”</span> → <b>{a.answer}</b></div>
-            {i === attempts.length - 1 && <RarityBadge rarity={a.rarity} similar={a.similar} />}
+            {i === attempts.length - 1 && a.hit && <RarityBadge rarity={a.rarity} similar={a.similar} />}
           </li>
         ))}
       </ul>
@@ -299,11 +299,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   );
 }
 
-function MatchEnd({ matchId, total, results, roundScores, best, krillions, onAgain, onHome, onLive }: { matchId: string; total: number; results: number[]; roundScores: { word: string; score: number }[]; best: BestClue; krillions: number; onAgain: () => void; onHome: () => void; onLive: () => void }) {
+function MatchEnd({ matchId, total, results, roundScores, best, uniques, onAgain, onHome, onLive }: { matchId: string; total: number; results: number[]; roundScores: { word: string; score: number }[]; best: BestClue; uniques: number; onAgain: () => void; onHome: () => void; onLive: () => void }) {
   // Snapshot of the player's history BEFORE this match is recorded (useState init runs before effects)
   const [prior] = useState(() => loadStats());
   // Home-screen stats: count this match once
-  useEffect(() => { recordMatch(matchId, total, krillions); }, [matchId, total, krillions]);
+  useEffect(() => { recordMatch(matchId, total, uniques); }, [matchId, total, uniques]);
   const me = useMe();
   const knownName = me?.name || localStorage.getItem(NAME_KEY) || '';
   const [name, setName] = useState(knownName);

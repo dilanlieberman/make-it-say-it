@@ -1,6 +1,6 @@
 // Rarity badge from vector similarity (AskResult.rarity: 100 / 60 / 10)
 export function rarityInfo(r: number) {
-  if (r >= 100) return { label: 'One in a Krillion', cls: 'r-legend', icon: '💎' };
+  if (r >= 100) return { label: 'Unique', cls: 'r-legend', icon: '💎' };
   if (r >= 60) return { label: 'Rare', cls: 'r-rare', icon: '✨' };
   return { label: 'Common', cls: 'r-common', icon: '·' };
 }
