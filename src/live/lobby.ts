@@ -9,7 +9,7 @@
 // If nothing is agreed within FALLBACK_MS, the player gets the mascot bot instead.
 import { useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getLeaderboard, startMatch, supabase } from '../lib/api';
+import { startMatch, supabase } from '../lib/api';
 import type { Target } from '../types';
 import { lobbyId, playerId, playerName } from './identity';
 
@@ -43,7 +43,7 @@ function set(patch: Partial<LobbyState>) {
 }
 
 let channel: RealtimeChannel | null = null;
-const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 0, status: 'idle', since: 0, at: Date.now() };
+const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 1000, status: 'idle', since: 0, at: Date.now() };
 // Merged view of everyone: presence is the source of who's online, but it lags ~1.5 s,
 // so status changes are also broadcast ('status') and the newest `at` wins.
 const known = new Map<string, LobbyPlayer & { seen: number }>();
@@ -90,7 +90,7 @@ function syncPresence() {
   for (const [lid, p] of known) if (!inPresence.has(lid) && lid !== lobbyId && now - p.seen > STALE_MS) known.delete(lid);
 }
 
-// Deterministic greedy pairing: oldest queued player takes the nearest rating
+// Deterministic greedy pairing: oldest queued player takes the nearest trophy rating
 // (ties: older, then lower lobbyId). Every client computes the same pairs.
 function partnerOf(me: string, players: LobbyPlayer[]): LobbyPlayer | null {
   const q = players.filter((p) => p.status === 'queue').sort((a, b) => a.since - b.since || a.lid.localeCompare(b.lid));
@@ -211,13 +211,11 @@ function connect() {
       if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') set({ connected: false });
     });
 
-  // Rating = all-time leaderboard total for my saved name (0 if new). Used for nearest-rank pairing.
-  getLeaderboard(200)
-    .then((rows) => {
-      const mine = rows.find((r) => r.name === meta.name);
-      if (mine) { meta.rating = mine.total; track(); }
-    })
-    .catch(() => {});
+  // Rating = trophy rating (misi_players.rating, server-written). Used for nearest-rating pairing.
+  void (async () => {
+    const { data } = await supabase!.from('misi_players').select('rating').eq('id', await playerId()).maybeSingle();
+    if (typeof data?.rating === 'number') { meta.rating = data.rating; track(); }
+  })().catch(() => {});
 }
 
 /** Join the queue. Resolves to a human match or the bot within ~2 s. */
