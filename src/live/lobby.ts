@@ -4,7 +4,8 @@
 // Flow (zero waiting): play() -> presence status 'queue' -> every presence sync, all queued
 // clients compute the SAME greedy nearest-rating pairing -> the lower lobbyId of a pair
 // sends 'invite' -> the other replies 'accept' -> creator starts a match via the backend,
-// writes misi_live_matches (RPC) and sends 'start' -> joiner joins it (RPC, same targets).
+// writes misi_live_matches (RPC) and sends 'start' -> joiner starts a match with the same
+// target ids and attaches it (RPC).
 // If nothing is agreed within FALLBACK_MS, the player gets the mascot bot instead.
 import { useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -111,15 +112,11 @@ function opponentInfo(lid: string) {
 async function create(opp: string) {
   try {
     const m = await startMatch(playerName());
-    const { data: liveId, error } = await supabase!.rpc('misi_live_create', {
-      p_me: await playerId(),
-      p_match: m.matchId,
-      p_targets: m.targets,
-    });
+    const { data: liveId, error } = await supabase!.rpc('misi_live_create', { p_me: await playerId(), p_match: m.matchId });
     if (error || !liveId) throw error ?? new Error('no live id');
     if (state.phase !== 'pairing') return; // gave up meanwhile
     clearTimers();
-    send('start', { to: opp, liveId });
+    send('start', { to: opp, liveId, targetIds: m.targets.map((t) => t.id) });
     set({ phase: 'live', live: { liveId: liveId as string, matchId: m.matchId, targets: m.targets, role: 'a', opponent: opponentInfo(opp) } });
   } catch (e) {
     console.warn('[live] create failed, bot instead', e);
@@ -127,19 +124,19 @@ async function create(opp: string) {
   }
 }
 
-// Joiner: creator says the live match exists -> get my own match row with the same targets.
-async function join(opp: string, liveId: string) {
+// startMatch(name, targetIds): the backend gives the guest the host's targets.
+const startWith = startMatch as (name: string, targetIds?: string[]) => Promise<{ matchId: string; targets: Target[] }>;
+
+// Joiner: creator says the live match exists -> start my own match with the SAME targets and attach it.
+async function join(opp: string, liveId: string, targetIds: string[]) {
   try {
-    const { data, error } = await supabase!.rpc('misi_live_join', {
-      p_live: liveId,
-      p_me: await playerId(),
-      p_name: playerName(),
-    });
-    const row = Array.isArray(data) ? data[0] : data;
-    if (error || !row) throw error ?? new Error('join failed');
+    const m = await startWith(playerName(), targetIds);
+    if (m.targets.map((t) => t.id).join() !== targetIds.join()) throw new Error('targets differ');
+    const { error } = await supabase!.rpc('misi_live_join', { p_live: liveId, p_me: await playerId(), p_match: m.matchId });
+    if (error) throw error;
     if (state.phase !== 'pairing') return;
     clearTimers();
-    set({ phase: 'live', live: { liveId, matchId: row.match_id, targets: row.targets as Target[], role: 'b', opponent: opponentInfo(opp) } });
+    set({ phase: 'live', live: { liveId, matchId: m.matchId, targets: m.targets, role: 'b', opponent: opponentInfo(opp) } });
   } catch (e) {
     console.warn('[live] join failed, bot instead', e);
     if (state.phase === 'pairing') goBot();
@@ -175,7 +172,8 @@ function connect() {
     })
     .on('broadcast', { event: 'start' }, ({ payload }) => {
       if (payload.to !== lobbyId || state.phase !== 'pairing' || acceptedFrom !== payload.from) return;
-      void join(payload.from, payload.liveId);
+      clearTimers(); // host delivered; join() falls back to the bot itself on error
+      void join(payload.from, payload.liveId, payload.targetIds ?? []);
     })
     .subscribe((s) => {
       if (s === 'SUBSCRIBED') { set({ connected: true }); track(); }
