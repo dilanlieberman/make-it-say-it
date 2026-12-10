@@ -1,0 +1,228 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MascotState, Target } from '../types';
+import { api } from './deps';
+import { MascotView } from './MascotView';
+import { Leaderboard } from './Leaderboard';
+
+const ROUND_SECONDS = 30;
+const ROUNDS = 3;
+const NAME_KEY = 'missName';
+
+type Phase = 'loading' | 'playing' | 'between' | 'done';
+type Attempt = { clue: string; answer: string; hit: boolean; score: number };
+
+export function Game() {
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [matchId, setMatchId] = useState('');
+  const [targets, setTargets] = useState<Target[]>([]);
+  const [round, setRound] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(ROUND_SECONDS);
+  const [clue, setClue] = useState('');
+  const [attempts, setAttempts] = useState<Attempt[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [mascot, setMascot] = useState<MascotState>('idle');
+  const [line, setLine] = useState<string | undefined>();
+  const [total, setTotal] = useState(0);
+  const [pop, setPop] = useState<number | null>(null);
+  const [roundResults, setRoundResults] = useState<number[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const roundOver = useRef(false);
+  const roundRef = useRef(0);
+
+  const start = useCallback(async () => {
+    setPhase('loading');
+    const m = await api.startMatch(localStorage.getItem(NAME_KEY) || 'Player');
+    setMatchId(m.matchId);
+    setTargets(m.targets.slice(0, ROUNDS));
+    setRound(0);
+    roundRef.current = 0;
+    setTotal(0);
+    setRoundResults([]);
+    beginRound();
+    setPhase('playing');
+  }, []);
+
+  function beginRound() {
+    roundOver.current = false;
+    setTimeLeft(ROUND_SECONDS);
+    setAttempts([]);
+    setClue('');
+    setMascot('idle');
+    setLine(undefined);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  }
+
+  useEffect(() => { start(); }, [start]);
+
+  // Countdown; on zero the round is lost
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    if (timeLeft <= 0) { endRound(0); return; }
+    const t = setTimeout(() => setTimeLeft((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [phase, timeLeft]);
+
+  function endRound(points: number) {
+    if (roundOver.current) return;
+    roundOver.current = true;
+    setRoundResults((r) => [...r, points]);
+    if (points === 0) { setMascot('smug'); setLine("Time's up. Too easy."); }
+    setPhase('between');
+    setTimeout(() => {
+      const next = roundRef.current + 1;
+      if (next >= ROUNDS) { setPhase('done'); return; }
+      roundRef.current = next;
+      setRound(next);
+      beginRound();
+      setPhase('playing');
+    }, points > 0 ? 1600 : 1400);
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const c = clue.trim();
+    if (!c || busy || phase !== 'playing') return;
+    setBusy(true);
+    setMascot('thinking');
+    setLine(undefined);
+    try {
+      const res = await api.ask({ targetId: targets[round].id, clue: c, attempt: attempts.length + 1, matchId });
+      if (roundOver.current) return; // timer ran out mid-request
+      setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score }]);
+      setMascot('talking');
+      setLine(res.answer);
+      setClue('');
+      if (res.hit) {
+        setTimeout(() => setMascot('exploding'), 500);
+        setTotal((t) => t + res.score);
+        setPop(res.score);
+        setTimeout(() => setPop(null), 1400);
+        endRound(res.score || 1);
+      } else {
+        setTimeout(() => { if (!roundOver.current) setMascot(res.mascotState === 'exploding' ? 'dodging' : res.mascotState); }, 700);
+        if (!res.truthful) setTimeout(() => setLine(`${res.answer} (that clue isn't true!)`), 700);
+        inputRef.current?.focus();
+      }
+    } catch {
+      setMascot('idle');
+      setLine('Signal lost, try again');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (phase === 'loading' || !targets.length) {
+    return <div className="screen center"><MascotView state="thinking" size={140} /><p className="muted">Loading match…</p></div>;
+  }
+
+  if (phase === 'done') {
+    return <MatchEnd matchId={matchId} total={total} results={roundResults} onAgain={start} />;
+  }
+
+  const target = targets[round];
+  const nextAttempt = attempts.length + 1;
+  const mult = nextAttempt === 1 ? 3 : nextAttempt === 2 ? 2 : 1;
+
+  return (
+    <div className="screen game">
+      <header className="hud">
+        <span className="pill">Round {round + 1}/{ROUNDS}</span>
+        <span className={`pill tier tier-${target.tier}`}>{target.tier}</span>
+        <span className="pill score">{total} pts</span>
+      </header>
+
+      <div className="target-wrap">
+        <div className="label">Make it say</div>
+        <h1 className="target" key={target.id}>{target.word}</h1>
+        <div className="muted small">{target.field}</div>
+      </div>
+
+      <div className="timer"><div className="timer-bar" style={{ width: `${(timeLeft / ROUND_SECONDS) * 100}%` }} /></div>
+      <div className={`time ${timeLeft <= 5 ? 'urgent' : ''}`}>{timeLeft}s</div>
+
+      <div className="mascot-zone">
+        <MascotView state={mascot} line={line} size={180} />
+        {pop !== null && <div className="pop">+{pop}</div>}
+      </div>
+
+      <ul className="attempts">
+        {attempts.map((a, i) => (
+          <li key={i} className={a.hit ? 'hit' : 'miss'}>
+            <span className="clue">“{a.clue}”</span> → <b>{a.answer}</b>
+          </li>
+        ))}
+      </ul>
+
+      <form className="clue-form" onSubmit={submit}>
+        <input
+          ref={inputRef}
+          value={clue}
+          onChange={(e) => setClue(e.target.value)}
+          placeholder="Type a clue…"
+          maxLength={120}
+          disabled={phase !== 'playing'}
+          autoComplete="off"
+          enterKeyHint="send"
+        />
+        <button disabled={busy || !clue.trim() || phase !== 'playing'}>
+          {busy ? '…' : <>Ask <span className="mult">×{mult}</span></>}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function MatchEnd({ matchId, total, results, onAgain }: { matchId: string; total: number; results: number[]; onAgain: () => void }) {
+  const [name, setName] = useState(localStorage.getItem(NAME_KEY) || '');
+  const [saved, setSaved] = useState<{ total: number; rank: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [lbKey, setLbKey] = useState(0);
+  const won = results.filter((r) => r > 0).length;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const n = name.trim().slice(0, 20);
+    if (!n || saving) return;
+    setSaving(true);
+    localStorage.setItem(NAME_KEY, n);
+    try {
+      const r = await api.finishMatch(matchId, n);
+      setSaved({ total: r.total || total, rank: r.rank });
+      setLbKey((k) => k + 1);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function share() {
+    const text = `I scored ${total} on Make It Say It. Can you make the mascot say it?`;
+    const url = location.origin + location.pathname;
+    if (navigator.share) { try { await navigator.share({ text, url }); } catch { /* cancelled */ } }
+    else { await navigator.clipboard?.writeText(`${text} ${url}`); alert('Link copied!'); }
+  }
+
+  return (
+    <div className="screen center end">
+      <MascotView state={won >= 2 ? 'sad' : 'smug'} line={won >= 2 ? 'You got me…' : 'Is that all?'} size={150} />
+      <div className="label">Final score</div>
+      <div className="big-score">{total}</div>
+      <div className="muted">{won}/{results.length} words landed</div>
+
+      {!saved ? (
+        <form className="clue-form" onSubmit={save}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name for the leaderboard" maxLength={20} autoFocus />
+          <button disabled={!name.trim() || saving}>{saving ? '…' : 'Save'}</button>
+        </form>
+      ) : (
+        <div className="rank">You're <b>#{saved.rank}</b></div>
+      )}
+
+      <div className="row">
+        <button className="primary" onClick={onAgain}>Play again</button>
+        <button className="ghost" onClick={share}>Share</button>
+      </div>
+
+      <Leaderboard key={lbKey} highlight={saved ? name.trim() : undefined} />
+    </div>
+  );
+}
