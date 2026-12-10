@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { LiveMatch } from './live';
 import { startSession, useMe, usePresence } from './game/session';
 import { SITE_HOST } from './game/site';
+import { QR } from './game/QR';
 
 // ?screen=1 → projector leaderboard; ?board=1 → board tab; ?live=1 → live 1v1; ?play=1 → straight into a battle
 const params = new URLSearchParams(location.search);
@@ -33,7 +34,13 @@ export default function App() {
       <div className="projector">
         <div className="brand big">Make It <span>Say It</span></div>
         <HeaderStatus />
-        <Leaderboard big limit={10} />
+        <div className="projector-grid">
+          <Leaderboard big limit={10} />
+          <div className="projector-qr">
+            <QR size={360} />
+            <div className="qr-caption">Scan to play now</div>
+          </div>
+        </div>
         <div className="cta">Play at <b>{SITE_HOST}</b></div>
       </div>
     );

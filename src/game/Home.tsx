@@ -1,6 +1,7 @@
 import { MascotView } from './MascotView';
 import { loadStats } from './stats';
 import { useMe } from './session';
+import { QR } from './QR';
 
 // One-tap home: stat bars, how-to-win tips, giant Battle button
 const TIPS = [
@@ -42,6 +43,11 @@ export function Home({ onBattle, onLive }: { onBattle: () => void; onLive: () =>
             <span className="tip-text">{t.text}<small>{t.sub}</small></span>
           </div>
         ))}</div>
+      </div>
+
+      <div className="friend-qr">
+        <QR size={84} />
+        <div><b>Challenge a friend</b><div className="muted small">Let them scan this to play</div></div>
       </div>
 
       <div className="battle-dock">
