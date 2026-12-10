@@ -372,7 +372,7 @@
   100% { transform: rotate(var(--a)) translateX(var(--d)) translateY(20px) scale(0.3) rotate(260deg); opacity: 0; }
 }
 
-/* ---------- One in a Krillion (rare + exploding) ---------- */
+/* ---------- Unique (rare + exploding) ---------- */
 /* Registered so --mm-c can be animated (body cycles through clean rainbow colours). */
 @property --mm-c {
   syntax: '<color>';
@@ -409,7 +409,7 @@
   from { transform: scale(0.85) rotate(-12deg); }
   to { transform: scale(1.2) rotate(12deg); }
 }
-.mm-krillion {
+.mm-unique {
   position: absolute;
   left: 50%;
   bottom: -6%;

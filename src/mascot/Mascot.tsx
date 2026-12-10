@@ -37,7 +37,7 @@ export const MASCOT_COLORS: Record<MascotState, string> = {
 };
 
 // Picks the frame to show: talking flips through mouth shapes, idle blinks now and then.
-function useFrame(state: MascotState, krillion: boolean): string {
+function useFrame(state: MascotState, unique: boolean): string {
   const [tick, setTick] = useState(0);
   const [blink, setBlink] = useState(false);
 
@@ -60,7 +60,7 @@ function useFrame(state: MascotState, krillion: boolean): string {
     };
   }, [state]);
 
-  if (krillion) return 'krillion';
+  if (unique) return 'unique';
   if (state === 'talking') return TALK_CYCLE[tick % TALK_CYCLE.length];
   if (state === 'idle' && blink) return 'idle_blink';
   return state;
@@ -75,13 +75,13 @@ export function Mascot({
   state: MascotState;
   line?: string;
   size?: number;
-  /** "One in a Krillion" hit (rarity 100): only changes the 'exploding' reaction. */
+  /** "Unique" hit (rarity 100): only changes the 'exploding' reaction. */
   rare?: boolean;
 }) {
-  const krillion = rare && state === 'exploding';
-  const particles = krillion ? PARTICLES * 2 : PARTICLES;
-  const frame = useFrame(state, krillion);
-  const color = krillion ? '#E879F9' : MASCOT_COLORS[state];
+  const unique = rare && state === 'exploding';
+  const particles = unique ? PARTICLES * 2 : PARTICLES;
+  const frame = useFrame(state, unique);
+  const color = unique ? '#E879F9' : MASCOT_COLORS[state];
   const vars = {
     width: size,
     '--mm-size': `${size}px`,
@@ -89,21 +89,21 @@ export function Mascot({
   } as CSSProperties;
 
   return (
-    <div className={`mm-root mm-${state}${krillion ? ' mm-rare' : ''}`} style={vars}>
+    <div className={`mm-root mm-${state}${unique ? ' mm-rare' : ''}`} style={vars}>
       {line && (
         <div key={`${state}-${line}`} className="mm-bubble" role="status" aria-live="polite">
           {line}
         </div>
       )}
       {/* key on state remounts the stage so state animations (and the explosion) replay */}
-      <div key={`${state}-${krillion}`} className="mm-stage">
+      <div key={`${state}-${unique}`} className="mm-stage">
         {state === 'exploding' && (
           <>
             <div className="mm-flash" />
             <div className="mm-ring" />
             <div className="mm-ring mm-ring2" />
             <div className="mm-ring mm-ring3" />
-            {krillion && <div className="mm-krillion">ONE IN A KRILLION!</div>}
+            {unique && <div className="mm-unique">UNIQUE!</div>}
             {Array.from({ length: particles }).map((_, i) => (
               <span
                 key={i}
@@ -111,9 +111,9 @@ export function Mascot({
                 style={
                   {
                     '--a': `${(360 / particles) * i + (i % 2 ? 6 : -6)}deg`,
-                    '--d': `${size * ((krillion ? 0.8 : 0.6) + ((i * 37) % 45) / 100)}px`,
+                    '--d': `${size * ((unique ? 0.8 : 0.6) + ((i * 37) % 45) / 100)}px`,
                     '--delay': `${0.32 + (i % 4) * 0.03}s`,
-                    ...(krillion ? { '--pc': `hsl(${(i * 47) % 360} 95% 62%)` } : {}),
+                    ...(unique ? { '--pc': `hsl(${(i * 47) % 360} 95% 62%)` } : {}),
                   } as CSSProperties
                 }
               />

@@ -4,7 +4,7 @@ import type { MascotState } from '../types';
 import { Mascot } from './Mascot';
 
 const STATES: MascotState[] = ['idle', 'thinking', 'talking', 'dodging', 'smug', 'exploding', 'sad'];
-// Index 7 = the rare "One in a Krillion" explosion.
+// Index 7 = the rare "Unique" explosion.
 const DEMO_LINES: Partial<Record<MascotState, string>> = {
   talking: 'Banana.',
   dodging: 'Plantain! Too vague.',
@@ -48,7 +48,7 @@ export function MascotDemo() {
           }}
           style={{ padding: '6px 12px', borderRadius: 8, border: 0, cursor: 'pointer', background: rare ? '#E879F9' : '#1f2d27', color: rare ? '#0b1410' : '#fff', fontWeight: 700 }}
         >
-          krillion
+          unique
         </button>
         <button onClick={() => setAuto((a) => !a)} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid #3ECF8E', background: 'transparent', color: '#3ECF8E', cursor: 'pointer' }}>
           {auto ? 'pause' : 'auto'}

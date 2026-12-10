@@ -28,7 +28,7 @@ STATES = {
     'talking_mid':    dict(c='#3ECF8E', look=(0, 0.5), lid=0, brows=('soft', 'soft'), eyes='normal', mouth='talkmid', sfx='ペラペラ', extras=['lines']),
     'talking_closed': dict(c='#3ECF8E', look=(0, 0.5), lid=0, brows=('soft', 'soft'), eyes='normal', mouth='smile', sfx='ペラペラ', extras=['lines']),
     'idle_blink':     dict(c='#3ECF8E', look=(0, 0), lid=0, brows=('soft', 'soft'), eyes='blink', mouth='smile', sfx='ジー', extras=[]),
-    'krillion':  dict(c='#E879F9', look=(0, 0), lid=0, brows=('happy', 'happy'), eyes='star', mouth='roar', sfx='キラーン!', extras=['boom', 'rainbow']),
+    'unique':  dict(c='#E879F9', look=(0, 0), lid=0, brows=('happy', 'happy'), eyes='star', mouth='roar', sfx='キラーン!', extras=['boom', 'rainbow']),
 }
 
 BROWS = {
