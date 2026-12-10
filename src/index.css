@@ -297,3 +297,17 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .h3-qr .qr { padding: 2px; border-width: 2px; border-radius: 8px; box-shadow: none; }
 .h3-live, .h3-room { font-size: 16px; padding: 6px 4px; line-height: 1.1; }
 .h3-room { flex: 1; font-family: var(--game); color: #06130d; background: linear-gradient(#5be3a6, var(--green)); border: 3px solid #000; border-radius: 14px; box-shadow: inset 0 -4px 0 var(--green-dark), 0 3px 0 #000; cursor: pointer; }
+
+/* Auth */
+.h3-actions { display: flex; gap: 6px; align-items: center; }
+.h3-auth { height: 46px; padding: 0 12px; font-family: var(--game); font-size: 16px; color: #06130d; background: linear-gradient(#5be3a6, var(--green)); border: 3px solid #000; border-radius: 14px; box-shadow: inset 0 -3px 0 var(--green-dark), 0 3px 0 #000; cursor: pointer; }
+.h3-auth.in { color: var(--text); background: linear-gradient(#3a3a3a, #222); box-shadow: inset 0 -3px 0 #111, 0 3px 0 #000; }
+.lock { font-size: 16px; margin-right: 4px; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; animation: fadein .15s; }
+.sheet { width: 100%; max-width: 520px; background: #161616; border: 3px solid #000; border-bottom: 0; border-radius: 22px 22px 0 0; padding: 18px 16px max(18px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; animation: sheet-up .25s cubic-bezier(.2,1.2,.4,1); }
+.sheet-title { font-family: var(--game); font-size: 28px; }
+.sheet-p { margin: 0; font-size: 15px; line-height: 1.4; color: #d0d0d0; }
+.sheet .clue-form { position: static; }
+.sheet-btn { min-height: 52px; }
+.sheet-guest { align-self: center; font-size: 15px; padding: 6px; }
+@keyframes sheet-up { from { transform: translateY(100%); } }
