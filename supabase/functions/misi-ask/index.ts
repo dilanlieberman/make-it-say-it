@@ -253,7 +253,14 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
     .select('id')
     .single();
   if (error) throw error;
-  return json({ matchId: data.id, targets, playerId: pid });
+  // Ghost line from second 0: each target carries how others (and you) have done on it.
+  const withStats = await Promise.all(targets.map(async (t) => {
+    const { data: st } = await db.rpc('misi_clue_stats', { p_target_id: t.id, p_player: pid, p_score: 0 });
+    if (!st) return t;
+    const { targetAvg, targetBest, targetPlays, yourBestOnTarget } = st as Record<string, number>;
+    return { ...t, targetAvg, targetBest, targetPlays, yourBestOnTarget };
+  }));
+  return json({ matchId: data.id, targets: withStats, playerId: pid });
 }
 
 async function ask(req: Request, body: { targetId: string; clue: string; matchId: string; playerId?: string }) {
