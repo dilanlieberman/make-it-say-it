@@ -1,9 +1,9 @@
 // Live 1v1 (owner: live session). <LiveMatch /> = press "Play live" -> within ~2 s you are
-// either in a match vs a real person (same 3 targets, their progress live at the top)
-// or vs the mascot bot. Every clue still goes through ask() in src/lib/api.ts.
+// in a match vs a real person as soon as one is searching (same 3 targets, their progress live
+// at the top). Humans only: no bot; the search screen offers the solo game instead. Every clue still goes through ask() in src/lib/api.ts.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { ask, finishMatch, startMatch, supabase } from '../lib/api';
+import { ask, finishMatch, supabase } from '../lib/api';
 import { Mascot } from '../mascot/Mascot';
 import { SCORING } from '../data/scoring';
 import type { MascotState, Target } from '../types';
@@ -13,15 +13,17 @@ import './live.css';
 
 const ROUND_SECONDS = SCORING.roundSeconds;
 const ROUNDS = SCORING.targetsPerMatch;
-const OPP_SILENT_MS = 5000; // no message from the opponent at all by then -> bot (placeholder, tune live)
+const OPP_SILENT_MS = 8000; // duel: no message from the opponent at all by then -> they left, you win (placeholder, tune live)
+const LEFT_GRACE_MS = 3000; // duel: opponent's presence gone this long -> they left, you win (placeholder, tune live)
 
-export function LiveMatch({ onExit }: { onExit?: () => void }) {
+export function LiveMatch({ onExit, onSolo }: { onExit?: () => void; onSolo?: () => void }) {
   const lobby = useLobby();
   const { phase, play, leave } = lobby;
-  const [gen, setGen] = useState(0); // remounts the game on "play again"
-  const again = useCallback(() => { setGen((g) => g + 1); play(); }, [play]);
+  const again = useCallback(() => { play(); }, [play]);
+  const solo = onSolo ?? (() => { location.href = `${location.pathname}?play=1`; });
 
-  // Pressing the button that mounts this = "Play live": join the queue straight away.
+  // Pressing the button that mounts this = "Play live": join the queue straight away. Humans only:
+  // we keep searching for as long as this screen is open.
   useEffect(() => {
     play();
     return () => leave();
@@ -31,43 +33,23 @@ export function LiveMatch({ onExit }: { onExit?: () => void }) {
     const l = lobby.live;
     return <LiveGame key={l.liveId} matchId={l.matchId} targets={l.targets} channel={`misi-match:${l.liveId}`} names={{ [l.opponent.lid]: l.opponent.name }} onAgain={again} onExit={onExit} />;
   }
-  if (phase === 'bot') {
-    return <BotGame key={gen} onAgain={again} onExit={onExit} />;
-  }
+  const searching = lobby.players.filter((p) => p.status === 'queue' && p.lid !== lobby.me);
+  const others = Math.max(0, lobby.online - 1);
   return (
-    <div className="screen center">
-      <Mascot state="thinking" size={140} />
-      <p className="live-finding">{phase === 'pairing' ? 'Opponent found…' : 'Finding an opponent…'}</p>
-      <p className="muted small">{lobby.online > 0 ? `${lobby.online} online` : 'connecting'}</p>
+    <div className="screen center live-search">
+      <Mascot state="thinking" size={130} />
+      <p className="live-finding">{phase === 'pairing' ? 'Opponent found…' : 'Looking for an opponent…'}</p>
+      <p className="muted small">
+        {!lobby.connected ? 'connecting…' : `${searching.length} other${searching.length === 1 ? '' : 's'} searching · ${others} other${others === 1 ? '' : 's'} online`}
+      </p>
+      {searching.length > 0 && (
+        <ul className="live-members">{searching.map((p) => <li key={p.lid}>{p.name} <span className="muted small">{p.rating} 🏆</span></li>)}</ul>
+      )}
+      <p className="muted small">Live 1v1 is real people only. Send a friend the link, or host a room.</p>
+      <button className="primary" onClick={solo}>Play the mascot instead</button>
+      <button className="live-link" onClick={() => { leave(); onExit?.(); }}>Cancel</button>
     </div>
   );
-}
-
-// Bot fallback: a normal match against the mascot, same live UI, no human opponent.
-function BotGame({ onAgain, onExit }: { onAgain: () => void; onExit?: () => void }) {
-  const [m, setM] = useState<{ matchId: string; targets: Target[] } | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [tryNo, setTryNo] = useState(0);
-  useEffect(() => {
-    let off = false;
-    setFailed(false);
-    // One automatic retry, then a visible retry button (never an endless spinner).
-    startMatch(playerName())
-      .catch(() => startMatch(playerName()))
-      .then((r) => { if (!off) setM(r); })
-      .catch(() => { if (!off) setFailed(true); });
-    return () => { off = true; };
-  }, [tryNo]);
-  if (failed) return (
-    <div className="screen center">
-      <Mascot state="sad" size={140} />
-      <p className="muted">Couldn't reach the mascot.</p>
-      <button className="primary" onClick={() => setTryNo((n) => n + 1)}>Try again</button>
-      {onExit && <button className="live-link" onClick={onExit}>Back</button>}
-    </div>
-  );
-  if (!m) return <div className="screen center"><Mascot state="thinking" size={140} /><p className="muted">Mascot bot is warming up…</p></div>;
-  return <LiveGame matchId={m.matchId} targets={m.targets} channel={null} onAgain={onAgain} onExit={onExit} />;
 }
 
 // finishMatch result; rating fields arrive once the backend returns them.
@@ -87,9 +69,10 @@ export function LiveGame(props: {
 }) {
   const { matchId, channel, onAgain, onExit, mode = 'duel' } = props;
   const targets = props.targets.slice(0, ROUNDS);
-  // Bot mode: no humans from the start, or nobody ever showed up on the match channel.
-  const [ghosted, setGhosted] = useState(false);
-  const isBot = !channel || ghosted;
+  // No channel = solo vs the mascot (unused by live 1v1, which is humans only).
+  const isBot = !channel;
+  // Duel: the opponent never showed up or left -> match ends as a win for me (no ghost bot).
+  const [oppLeft, setOppLeft] = useState(false);
   const heard = useRef(false);
 
   const [round, setRound] = useState(0);
@@ -166,12 +149,20 @@ export function LiveGame(props: {
     return () => { chan.current = null; void supabase!.removeChannel(c); };
   }, [channel, advance, broadcast]);
 
-  // Nobody heard on the channel for OPP_SILENT_MS after the match starts -> play on vs the bot instead.
+  // Duel: nobody heard on the channel for OPP_SILENT_MS after the start -> "Opponent left", I win.
   useEffect(() => {
-    if (!channel) return;
-    const t = setTimeout(() => { if (!heard.current) setGhosted(true); }, OPP_SILENT_MS);
+    if (!channel || mode !== 'duel') return;
+    const t = setTimeout(() => { if (!heard.current) setOppLeft(true); }, OPP_SILENT_MS);
     return () => clearTimeout(t);
-  }, [channel]);
+  }, [channel, mode]);
+  // Duel: opponent's presence left and they stay gone for LEFT_GRACE_MS -> "Opponent left", I win.
+  const anyGone = Object.values(gone).some(Boolean);
+  useEffect(() => {
+    if (mode !== 'duel' || !anyGone || done) return;
+    const t = setTimeout(() => setOppLeft(true), LEFT_GRACE_MS);
+    return () => clearTimeout(t);
+  }, [mode, anyGone, done]);
+  useEffect(() => { if (oppLeft) setDone(true); }, [oppLeft]);
 
   // Round clock (wall time, so a background tab doesn't drift).
   useEffect(() => {
@@ -231,7 +222,7 @@ export function LiveGame(props: {
   const nameOf = (p: Progress) => props.names?.[p.lid] ?? p.name ?? 'Player';
   const others = isBot ? [] : Object.values(opps);
 
-  if (done) return <LiveEnd matchId={matchId} total={total} others={others.map((p) => ({ name: nameOf(p), total: p.total }))} againLabel={props.againLabel} onAgain={onAgain} onExit={onExit} />;
+  if (done) return <LiveEnd matchId={matchId} total={total} others={others.map((p) => ({ name: nameOf(p), total: p.total }))} oppLeft={oppLeft} againLabel={props.againLabel} onAgain={onAgain} onExit={onExit} />;
 
   const target = targets[round];
   const mult = SCORING.attemptMultiplier[Math.min(attempts.length, SCORING.attemptMultiplier.length - 1)];
@@ -319,8 +310,8 @@ export function LiveGame(props: {
   );
 }
 
-function LiveEnd({ matchId, total, others, againLabel, onAgain, onExit }: {
-  matchId: string; total: number; others: { name: string; total: number }[]; againLabel?: string; onAgain: () => void; onExit?: () => void;
+function LiveEnd({ matchId, total, others, oppLeft, againLabel, onAgain, onExit }: {
+  matchId: string; total: number; others: { name: string; total: number }[]; oppLeft?: boolean; againLabel?: string; onAgain: () => void; onExit?: () => void;
 }) {
   const [res, setRes] = useState<FinishResult | null>(null);
   useEffect(() => {
@@ -331,13 +322,14 @@ function LiveEnd({ matchId, total, others, againLabel, onAgain, onExit }: {
 
   const best = Math.max(0, ...others.map((o) => o.total));
   const place = 1 + others.filter((o) => o.total > total).length;
-  const verdict = !others.length ? 'Match over'
+  const verdict = oppLeft ? 'Opponent left. You win!'
+    : !others.length ? 'Match over'
     : others.length === 1 ? (total > best ? 'You win!' : total < best ? 'You lose' : 'Draw')
       : place === 1 ? (others.some((o) => o.total === total) ? 'Tied for 1st!' : 'You win!') : `#${place} of ${others.length + 1}`;
   const rows = [{ name: 'You', total, me: true }, ...others.map((o) => ({ ...o, me: false }))].sort((a, b) => b.total - a.total);
   return (
     <div className="screen center">
-      <Mascot state={others.length && place === 1 ? 'sad' : 'smug'} size={140} />
+      <Mascot state={oppLeft || (others.length && place === 1) ? 'sad' : 'smug'} size={140} />
       <h1 className="live-verdict">{verdict}</h1>
       <div className="live-final">
         {rows.map((r, i) => <div key={i} className={r.me ? 'me' : ''}><span className="muted small">{r.name}</span><b>{r.total}</b></div>)}

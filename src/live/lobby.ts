@@ -6,15 +6,16 @@
 // sends 'invite' -> the other replies 'accept' -> creator starts a match via the backend,
 // writes misi_live_matches (RPC) and sends 'start' -> joiner starts a match with the same
 // target ids and attaches it (RPC).
-// If nothing is agreed within FALLBACK_MS, the player gets the mascot bot instead.
+// HUMANS ONLY (Dilan, 10 Dec): no bot ever. Searching lasts while the screen is open; any pairing
+// failure (create/join error, start timeout) puts you straight back in the queue.
 import { useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { startMatch, supabase } from '../lib/api';
 import type { Target } from '../types';
 import { lobbyId, playerId, playerName } from './identity';
 
-const FALLBACK_MS = 2000;      // Dilan's rule: no human within ~2 s -> bot
-const START_TIMEOUT_MS = 8000; // joiner gave 'accept' but no 'start' arrived -> bot (covers host's cold start; placeholder, tune live)
+const START_TIMEOUT_MS = 8000; // joiner gave 'accept' but no 'start' arrived -> back to searching (placeholder, tune live)
+const REINVITE_MS = 3000;      // host re-invites the same partner if no accept by then (placeholder, tune live)
 
 export type LobbyStatus = 'idle' | 'queue' | 'playing';
 export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number; at: number; dev?: boolean }
@@ -25,7 +26,7 @@ export interface LiveSetup {
   role: 'a' | 'b';
   opponent: { lid: string; name: string; rating: number };
 }
-export type Phase = 'offline' | 'idle' | 'searching' | 'pairing' | 'live' | 'bot';
+export type Phase = 'offline' | 'idle' | 'searching' | 'pairing' | 'live';
 export interface LobbyState {
   connected: boolean;
   online: number;          // distinct players in the lobby, including me
@@ -56,7 +57,7 @@ const STALE_MS = 5000;       // broadcast-only entries not (yet) in presence are
 const HEARTBEAT_MS = 4000;   // while searching, re-broadcast my status this often (placeholder, tune live)
 const FRESH_MS = 10000;      // only pair with queued players heard from within this window (placeholder, tune live)
 let heartbeat: ReturnType<typeof setInterval> | undefined;
-let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+let invitedAt = 0;
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let invitedTo: string | null = null;  // creator: who I invited
 let acceptedFrom: string | null = null; // joiner: whose invite I accepted
@@ -89,7 +90,6 @@ function pairable(): LobbyPlayer[] {
   return [...known.values()].filter((p) => sameWorld(p) && p.status === 'queue' && (p.lid === lobbyId || now - p.heard <= FRESH_MS));
 }
 function clearTimers() {
-  clearTimeout(fallbackTimer);
   clearTimeout(startTimer);
   clearInterval(heartbeat);
 }
@@ -131,17 +131,17 @@ function partnerOf(me: string, players: LobbyPlayer[]): LobbyPlayer | null {
 function tryPair() {
   if (state.phase !== 'searching') return;
   const partner = partnerOf(lobbyId, pairable());
-  if (!partner || lobbyId > partner.lid || invitedTo === partner.lid) return;
+  if (!partner || lobbyId > partner.lid) return;
+  if (invitedTo === partner.lid && Date.now() - invitedAt < REINVITE_MS) return;
   invitedTo = partner.lid;
+  invitedAt = Date.now();
   send('invite', { to: partner.lid });
 }
 
-function goBot() {
-  clearTimers();
-  invitedTo = acceptedFrom = null;
-  meta.status = 'playing';
-  track();
-  set({ phase: 'bot', live: null });
+// Pairing fell through: straight back into the queue (never a bot).
+function requeue() {
+  if (state.phase !== 'pairing' && state.phase !== 'searching') return;
+  play();
 }
 
 function opponentInfo(lid: string) {
@@ -161,7 +161,7 @@ async function create(opp: string) {
     set({ phase: 'live', live: { liveId: liveId as string, matchId: m.matchId, targets: m.targets, role: 'a', opponent: opponentInfo(opp) } });
   } catch (e) {
     console.warn('[live] create failed, bot instead', e);
-    if (state.phase === 'pairing') goBot();
+    if (state.phase === 'pairing') requeue();
   }
 }
 
@@ -180,7 +180,7 @@ async function join(opp: string, liveId: string, targetIds: string[]) {
     set({ phase: 'live', live: { liveId, matchId: m.matchId, targets: m.targets, role: 'b', opponent: opponentInfo(opp) } });
   } catch (e) {
     console.warn('[live] join failed, bot instead', e);
-    if (state.phase === 'pairing') goBot();
+    if (state.phase === 'pairing') requeue();
   }
 }
 
@@ -210,7 +210,7 @@ function connect() {
       track();
       set({ phase: 'pairing' });
       send('accept', { to: payload.from });
-      startTimer = setTimeout(goBot, START_TIMEOUT_MS);
+      startTimer = setTimeout(requeue, START_TIMEOUT_MS);
     })
     .on('broadcast', { event: 'accept' }, ({ payload }) => {
       if (payload.to !== lobbyId || state.phase !== 'searching' || invitedTo !== payload.from) return;
@@ -242,13 +242,17 @@ function play() {
   clearTimers();
   invitedTo = acceptedFrom = null;
   meta.name = playerName();
-  if (!channel || !state.connected) { goBot(); return; }
+  // Not connected yet: still 'searching'; the SUBSCRIBED handler tracks my queue status.
   meta.status = 'queue';
   meta.since = Date.now();
   track();
   set({ phase: 'searching', live: null });
-  fallbackTimer = setTimeout(() => { if (state.phase === 'searching') goBot(); }, FALLBACK_MS);
-  heartbeat = setInterval(() => { if (state.phase === 'searching') track(); }, HEARTBEAT_MS);
+  // Every second while searching: retry pairing (re-invites), heartbeat my status every HEARTBEAT_MS.
+  heartbeat = setInterval(() => {
+    if (state.phase !== 'searching') return;
+    if (Date.now() - meta.at >= HEARTBEAT_MS) track();
+    refresh();
+  }, 1000);
   tryPair();
 }
 
