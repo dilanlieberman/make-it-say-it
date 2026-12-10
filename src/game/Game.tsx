@@ -111,7 +111,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   // Countdown; on zero the round is lost
   useEffect(() => {
     if (phase !== 'playing' || !clockOn || busy) return; // paused while the mascot thinks
-    if (timeLeft <= 0) { endRound(0); return; }
+    if (timeLeft <= 0) {
+      api.logTimeout?.(matchId, targets[roundRef.current]?.id ?? '')?.catch(() => {}); // fire-and-forget: record the lost round
+      endRound(0);
+      return;
+    }
     const t = setTimeout(() => setTimeLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [phase, timeLeft, clockOn, busy]);
