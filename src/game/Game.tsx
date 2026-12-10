@@ -41,7 +41,9 @@ export function Game() {
       return;
     }
     setMatchId(m.matchId);
-    setTargets(m.targets.slice(0, ROUNDS));
+    // Easiest first: order the server's picks bronze → diamond
+    const order = { bronze: 0, silver: 1, gold: 2, diamond: 3 } as const;
+    setTargets([...m.targets].sort((a, b) => order[a.tier] - order[b.tier]).slice(0, ROUNDS));
     setRound(0);
     roundRef.current = 0;
     setTotal(0);
@@ -179,7 +181,7 @@ export function Game() {
           enterKeyHint="send"
         />
         <button disabled={busy || !clue.trim() || phase !== 'playing'}>
-          {busy ? '…' : <>Ask <span className="mult">×{mult}</span></>}
+          {busy ? '…' : phase !== 'playing' ? 'Next…' : <>Ask <span className="mult">×{mult}</span></>}
         </button>
       </form>
     </div>
