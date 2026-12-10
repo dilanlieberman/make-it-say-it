@@ -105,6 +105,14 @@ async function real_logTimeout(matchId: string, targetId: string): Promise<void>
 async function mock_logTimeout(_matchId: string, _targetId: string) {}
 export const logTimeout = USE_MOCK ? mock_logTimeout : real_logTimeout;
 
+// Fire on page load: wakes the Edge Function (cold start) and the anon sign-in before the first match.
+// Fire-and-forget; never throws.
+export function warmup(): void {
+  if (USE_MOCK || !supabase) return;
+  supabase.functions.invoke('misi-ask', { body: { action: 'ping' } }).catch(() => {});
+  player().catch(() => {});
+}
+
 let mockName: string | null = null;
 async function mock_signIn() { return { uid: 'mock-uid', name: mockName }; }
 async function mock_claimName(name: string) { mockName = name; }

@@ -252,35 +252,38 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
   const pid = await playerId(req, body.playerId);
   if (!pid) return json({ error: 'no player' }, 400);
   const name = (body.playerName ?? 'Player').trim().slice(0, 32) || 'Player';
-  const up = await db.from('misi_players').upsert({ id: pid, name }, { onConflict: 'id', ignoreDuplicates: true });
-  if (up.error) throw up.error;
   // 1v1: the guest plays the host's targets (ids must be real targets).
   const given = (body.targetIds ?? []).map((id) => TARGETS.find((t) => t.id === id)).filter(Boolean) as Target[];
+  // Speed: player upsert and match history load in parallel.
+  const [up, hist] = await Promise.all([
+    db.from('misi_players').upsert({ id: pid, name }, { onConflict: 'id', ignoreDuplicates: true }),
+    given.length === 3 ? Promise.resolve({ data: [] as { total: number; finished: boolean; target_ids: string[] }[] })
+      : db.from('misi_matches').select('total, finished, target_ids').eq('player_id', pid).order('created_at', { ascending: false }).limit(200),
+  ]);
+  if (up.error) throw up.error;
   let targets = given;
   let mascotLevel: MascotLevel = 'tough'; // 1v1 (given targets) keeps today's behaviour
   if (given.length !== 3) {
     // Rank (career points = sum of finished match totals) decides the tier mix; avoid recently played targets.
-    const { data: past } = await db.from('misi_matches').select('total, finished, target_ids')
-      .eq('player_id', pid).order('created_at', { ascending: false }).limit(200);
-    const career = (past ?? []).filter((m) => m.finished).reduce((sum, m) => sum + (m.total ?? 0), 0);
-    const recent = (past ?? []).slice(0, 5).flatMap((m) => m.target_ids ?? []);
+    const past = hist.data ?? [];
+    const career = past.filter((m) => m.finished).reduce((sum, m) => sum + (m.total ?? 0), 0);
+    const recent = past.slice(0, 5).flatMap((m) => m.target_ids ?? []);
     targets = pickTargetsFor(career, recent);
     mascotLevel = rankFor(career).mascot;
   }
-  const { data, error } = await db
-    .from('misi_matches')
-    .insert({ player_id: pid, target_ids: targets.map((t) => t.id), mascot_level: mascotLevel })
-    .select('id')
-    .single();
-  if (error) throw error;
-  // Ghost line from second 0: each target carries how others (and you) have done on it.
-  const withStats = await Promise.all(targets.map(async (t) => {
-    const { data: st } = await db.rpc('misi_clue_stats', { p_target_id: t.id, p_player: pid, p_score: 0 });
-    if (!st) return t;
-    const { targetAvg, targetBest, targetPlays, yourBestOnTarget } = st as Record<string, number>;
-    return { ...t, targetAvg, targetBest, targetPlays, yourBestOnTarget };
-  }));
-  return json({ matchId: data.id, targets: withStats, playerId: pid });
+  // Speed: match insert and the ghost-line stats in parallel.
+  const [ins, withStats] = await Promise.all([
+    db.from('misi_matches').insert({ player_id: pid, target_ids: targets.map((t) => t.id), mascot_level: mascotLevel }).select('id').single(),
+    // Ghost line from second 0: each target carries how others (and you) have done on it.
+    Promise.all(targets.map(async (t) => {
+      const { data: st } = await db.rpc('misi_clue_stats', { p_target_id: t.id, p_player: pid, p_score: 0 });
+      if (!st) return t;
+      const { targetAvg, targetBest, targetPlays, yourBestOnTarget } = st as Record<string, number>;
+      return { ...t, targetAvg, targetBest, targetPlays, yourBestOnTarget };
+    })),
+  ]);
+  if (ins.error) throw ins.error;
+  return json({ matchId: ins.data.id, targets: withStats, playerId: pid });
 }
 
 async function ask(req: Request, body: { targetId: string; clue: string; matchId: string; playerId?: string }) {
@@ -491,6 +494,8 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const body = await req.json();
+    // Warm-up: no DB, no AI. Frontend fires it on page load so the first real call skips the cold start.
+    if (body.action === 'ping') return json({ ok: true });
     if (body.action === 'start') return await start(req, body);
     if (body.action === 'card') return await card(req, body);
     if (body.action === 'claim') return await claim(req, body);
