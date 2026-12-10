@@ -235,10 +235,21 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     }
   }
 
+  if (loadError) {
+    return <div className="screen center"><MascotView state="smug" size={140} /><p className="muted">Couldn't reach the mascot.</p><button className="primary" onClick={start}>Try again</button></div>;
+  }
   if (phase === 'loading' || !targets.length) {
-    return <div className="screen center"><MascotView state={loadError ? 'smug' : 'thinking'} size={140} />{loadError
-      ? <><p className="muted">Couldn't reach the mascot.</p><button className="primary" onClick={start}>Try again</button></>
-      : <p className="muted">Loading match…</p>}</div>;
+    // Round 1 screen straight away while the match loads (the clock waits for the first keystroke anyway)
+    return (
+      <div className="screen game">
+        <header className="hud"><span className="pill">Round 1/{ROUNDS}</span><span className="pill skel">…</span><span className="pill score">0 pts</span></header>
+        <div className="target-wrap"><div className="label">Make it say</div><h1 className="target skel-word">· · ·</h1><div className="muted small">picking your word</div></div>
+        <div className="timer"><div className="timer-bar" style={{ width: '100%' }} /></div>
+        <div className="time">{ROUND_SECONDS}s</div>
+        <div className="mascot-zone"><MascotView state="thinking" size={180} /></div>
+        <form className="clue-form" onSubmit={(e) => e.preventDefault()}><input placeholder="Type a clue…" disabled /><button disabled>Ask <span className="mult">×3</span></button></form>
+      </div>
+    );
   }
 
   if (phase === 'done') {

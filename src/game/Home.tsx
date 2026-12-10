@@ -35,11 +35,11 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
   const mascotSize = useMascotSize();
   const name = me?.name || localStorage.getItem('missName');
   const [stack, setStack] = useState(false);
-  const [leader, setLeader] = useState<(LeaderboardRow & RowExtra) | null>(null);
+  const [leader, setLeader] = useState<(LeaderboardRow & RowExtra) | null | undefined>(undefined); // undefined = still loading
 
   // The player to beat: current #1 on the board
   useEffect(() => {
-    api.getLeaderboard(1).then((r) => setLeader((r[0] as LeaderboardRow & RowExtra) ?? null)).catch(() => {});
+    api.getLeaderboard(1).then((r) => setLeader((r[0] as LeaderboardRow & RowExtra) ?? null)).catch(() => setLeader(null));
   }, []);
   const leaderScore = leader ? (leader.rating != null ? `🏆 ${leader.rating.toLocaleString()}` : `${leader.total.toLocaleString()}`) : null;
 
@@ -83,7 +83,8 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
       </div>
 
       <div className="h3-ribbon">
-        {leader ? <>#1 <b>{leader.name}</b> {leaderScore} · <span>beat them</span></> : <>Board’s empty · <span>be #1</span></>}
+        {leader === undefined ? <span className="skel">Loading the #1 to beat…</span>
+          : leader ? <>#1 <b>{leader.name}</b> {leaderScore} · <span>beat them</span></> : <>Board’s empty · <span>be #1</span></>}
       </div>
 
       <button className="h3-cta" onClick={onBattle}>

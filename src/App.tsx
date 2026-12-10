@@ -1,4 +1,5 @@
 import { Game } from './game/Game';
+import { api } from './game/deps';
 import { Home } from './game/Home';
 import { RulesCard, rulesSeen } from './game/RulesCard';
 import { Leaderboard } from './game/Leaderboard';
@@ -32,7 +33,10 @@ function HeaderStatus() {
 const initialView: View = roomCode ? 'room' : params.get('live') ? 'live' : params.get('board') ? 'board' : params.get('play') ? (rulesSeen() ? 'game' : 'rules') : 'home';
 
 export default function App() {
-  useEffect(() => { startSession(); }, []); // Auth: anonymous sign-in on load
+  useEffect(() => {
+    startSession(); // Auth: anonymous sign-in in the background
+    api.warmup?.().catch(() => {}); // wake the Edge Function so the first clue is fast
+  }, []);
   const [view, setView] = useState<View>(initialView);
   const [matchKey, setMatchKey] = useState(0); // bump = fresh match
 
