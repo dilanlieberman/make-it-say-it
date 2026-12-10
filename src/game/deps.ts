@@ -14,7 +14,7 @@ type Api = {
   signIn?(): Promise<{ uid: string; name: string | null }>;
   claimName?(name: string): Promise<void>;
   setEmail?(email: string): Promise<void>;
-  warmup?(): Promise<unknown>;
+  warmup?(): void | Promise<unknown>;
   logTimeout?(matchId: string, targetId: string): Promise<unknown>;
   uploadCard?(matchId: string, png: Blob): Promise<string>;
   subscribeLeaderboard?(onChange: () => void): () => void;

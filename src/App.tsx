@@ -35,7 +35,8 @@ const initialView: View = roomCode ? 'room' : params.get('live') ? 'live' : para
 export default function App() {
   useEffect(() => {
     startSession(); // Auth: anonymous sign-in in the background
-    api.warmup?.().catch(() => {}); // wake the Edge Function so the first clue is fast
+    // Wake the Edge Function so the first clue is fast. warmup() returns void (fire-and-forget), so no .catch here
+    try { void api.warmup?.(); } catch { /* never block the app */ }
   }, []);
   const [view, setView] = useState<View>(initialView);
   const [matchKey, setMatchKey] = useState(0); // bump = fresh match
