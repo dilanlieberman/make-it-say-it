@@ -3,6 +3,7 @@
 // Set VITE_MOCK=1 (or leave the Supabase env vars unset) to use the offline mock below.
 import { createClient } from '@supabase/supabase-js';
 import type { AskResult, LeaderboardRow, Target } from '../types';
+import { TARGETS } from '../data/targets';
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -92,6 +93,31 @@ async function real_uploadCard(matchId: string, png: Blob): Promise<string> {
 async function mock_uploadCard(_matchId: string, png: Blob) { return URL_create(png); }
 const URL_create = (b: Blob) => globalThis.URL.createObjectURL(b);
 export const uploadCard = USE_MOCK ? mock_uploadCard : real_uploadCard;
+
+// ───────────── realtime: live leaderboard + clue feed ─────────────
+// Fires onChange whenever any match row changes (a match finishing moves the leaderboard).
+export function subscribeLeaderboard(onChange: () => void): () => void {
+  if (USE_MOCK || !supabase) return () => {};
+  const ch = supabase
+    .channel(`misi-lb-${Math.random().toString(36).slice(2)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'misi_matches' }, () => onChange())
+    .subscribe();
+  return () => { supabase!.removeChannel(ch); };
+}
+
+export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
+// Every landed clue, from a DB trigger broadcasting on topic 'misi-feed'. target = display word.
+export function subscribeFeed(onEvent: (e: FeedEvent) => void): () => void {
+  if (USE_MOCK || !supabase) return () => {};
+  const ch = supabase
+    .channel('misi-feed')
+    .on('broadcast', { event: 'clue' }, ({ payload }) => {
+      const p = payload as FeedEvent;
+      onEvent({ ...p, target: TARGETS.find((t) => t.id === p.target)?.word ?? p.target });
+    })
+    .subscribe();
+  return () => { supabase!.removeChannel(ch); };
+}
 
 export const signIn = USE_MOCK ? mock_signIn : real_signIn;
 export const claimName = USE_MOCK ? mock_claimName : real_claimName;
