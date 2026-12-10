@@ -98,17 +98,27 @@ async function truthCheck(target: Target, clue: string): Promise<boolean> {
   return raw.toLowerCase().startsWith('true');
 }
 
-// Rarity vs everyone who played this target: never used / used by ≤2 / common. Values from SCORING.
-async function rarityOf(targetId: string, clueNorm: string): Promise<number> {
-  const { count } = await db
-    .from('misi_attempts')
-    .select('id', { count: 'exact', head: true })
-    .eq('target_id', targetId)
-    .eq('clue_norm', clueNorm);
-  const n = count ?? 0;
-  if (n === 0) return SCORING.rarity.unique;
-  if (n <= 2) return SCORING.rarity.uncommon;
-  return SCORING.rarity.common;
+// Vector rarity: embed the clue with the Edge runtime's built-in gte-small (no extra key),
+// then count previous clues for this target with cosine similarity > 0.85 (pgvector).
+declare const Supabase: { ai: { Session: new (model: string) => { run: (input: string, opts: Record<string, unknown>) => Promise<number[]> } } };
+const embedder = new Supabase.ai.Session('gte-small');
+
+async function embed(text: string): Promise<number[]> {
+  return await embedder.run(text, { mean_pool: true, normalize: true });
+}
+
+// 0 similar = unique, 1-2 = uncommon, else common. Values from SCORING.
+async function rarityOf(targetId: string, embedding: number[]): Promise<{ rarity: number; similar: string[] }> {
+  const { data, error } = await db.rpc('misi_similar_clues', {
+    p_target_id: targetId,
+    p_embedding: JSON.stringify(embedding),
+  });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  const n = row?.similar_count ?? 0;
+  const similar: string[] = row?.nearest ?? [];
+  const rarity = n === 0 ? SCORING.rarity.unique : n <= 2 ? SCORING.rarity.uncommon : SCORING.rarity.common;
+  return { rarity, similar };
 }
 
 // One target per tier, easy -> hard: bronze, silver, gold.
@@ -165,13 +175,15 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     const r: AskResult = { answer: 'Cheater', hit: false, truthful: false, rarity: 0, score: 0, mascotState: 'smug' };
     return json({ ...r, cheat: true });
   }
-  let answer: string, truthful: boolean, rarity: number;
+  // Embedding + rarity runs alongside the AI calls; if it fails we still play (rarity falls back to unique).
+  const rarityP = embed(clue)
+    .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
+    .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; });
+  let answer: string, truthful: boolean, rarity: number, similar: string[], embedding: number[] | null;
   try {
-    [answer, truthful, rarity] = await Promise.all([
-      mascotAnswer(clue),
-      truthCheck(target, clue),
-      rarityOf(target.id, clueNorm),
-    ]);
+    let rr;
+    [answer, truthful, rr] = await Promise.all([mascotAnswer(clue), truthCheck(target, clue), rarityP]);
+    ({ rarity, similar, embedding } = rr);
   } catch (e) {
     // AI (or DB) down: answer with a wrong word, score nothing, and don't use up the attempt.
     console.error('misi-ask AI fallback:', e);
@@ -188,10 +200,11 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const ins = await db.from('misi_attempts').insert({
     match_id: body.matchId, player_id: pid, target_id: target.id, clue, clue_norm: clueNorm,
     answer, hit, truthful, rarity, score, attempt_no: attemptNo,
+    embedding: embedding ? JSON.stringify(embedding) : null,
   });
   if (ins.error) throw ins.error;
 
-  const result: AskResult = { answer, hit, truthful, rarity, score, mascotState: hit ? 'exploding' : 'dodging' };
+  const result: AskResult = { answer, hit, truthful, rarity, score, mascotState: hit ? 'exploding' : 'dodging', similar };
   return json(result);
 }
 
