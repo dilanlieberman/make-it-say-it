@@ -3,6 +3,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { TARGETS } from '../_shared/targets.ts';
 import { SCORING, scoreClue } from '../_shared/scoring.ts';
+import { pickTargetsFor } from '../_shared/ranks.ts';
 import type { AskResult, Target, Tier } from '../_shared/types.ts';
 
 // Haiku for speed (Dilan: the mascot must answer almost instantly). MISI_MODEL secret overrides.
@@ -168,15 +169,6 @@ async function rarityOf(targetId: string, embedding: number[]): Promise<{ rarity
   return { rarity, similar };
 }
 
-// One target per tier, easy -> hard: bronze, silver, gold.
-function pickTargets(): Target[] {
-  const tiers: Tier[] = ['bronze', 'silver', 'gold'];
-  return tiers.map((tier) => {
-    const pool = TARGETS.filter((t) => t.tier === tier);
-    return pool[Math.floor(Math.random() * pool.length)];
-  }).filter(Boolean);
-}
-
 async function start(req: Request, body: { playerName?: string; playerId?: string; targetIds?: string[] }) {
   const pid = await playerId(req, body.playerId);
   if (!pid) return json({ error: 'no player' }, 400);
@@ -185,7 +177,15 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
   if (up.error) throw up.error;
   // 1v1: the guest plays the host's targets (ids must be real targets).
   const given = (body.targetIds ?? []).map((id) => TARGETS.find((t) => t.id === id)).filter(Boolean) as Target[];
-  const targets = given.length === 3 ? given : pickTargets();
+  let targets = given;
+  if (given.length !== 3) {
+    // Rank (career points = sum of finished match totals) decides the tier mix; avoid recently played targets.
+    const { data: past } = await db.from('misi_matches').select('total, finished, target_ids')
+      .eq('player_id', pid).order('created_at', { ascending: false }).limit(200);
+    const career = (past ?? []).filter((m) => m.finished).reduce((sum, m) => sum + (m.total ?? 0), 0);
+    const recent = (past ?? []).slice(0, 5).flatMap((m) => m.target_ids ?? []);
+    targets = pickTargetsFor(career, recent);
+  }
   const { data, error } = await db
     .from('misi_matches')
     .insert({ player_id: pid, target_ids: targets.map((t) => t.id) })
