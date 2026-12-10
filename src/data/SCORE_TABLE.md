@@ -65,4 +65,4 @@ Every possible match total is a sum of 3 values from the tables above, or 0.
 
 ## No-limit play
 
-Pool: 100 targets, 25 per tier. At 3 per match that is 33 matches before a target has to repeat. Tier weights for picking: bronze 4, silver 3, gold 2, diamond 1.
+Pool: 100 targets, 25 per tier. At 3 per match that is 33 matches before a target has to repeat. Which tiers you get is set by your rank (ranks.ts): first game = 2 bronze + 1 silver.

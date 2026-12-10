@@ -25,5 +25,5 @@ L.push(`| Ceiling: 3 diamond targets, unique, 1st try, ≤3 words | ${best} | ${
 L.push(`| Lowest that still wins every round: 3 bronze, common, 3rd+ try, 15 words | ${worstWin} | ${worstWin*n} |`);
 L.push(`| Miss, timeout or false clue | 0 | 0 |`,'');
 L.push('Every possible match total is a sum of 3 values from the tables above, or 0.','');
-L.push('## No-limit play','',`Pool: 100 targets, 25 per tier. At ${n} per match that is ${Math.floor(100/n)} matches before a target has to repeat. Tier weights for picking: ${Object.entries(SCORING.tierWeights).map(([k,v])=>k+' '+v).join(', ')}.`,'');
+L.push('## No-limit play','',`Pool: 100 targets, 25 per tier. At ${n} per match that is ${Math.floor(100/n)} matches before a target has to repeat. Which tiers you get is set by your rank (ranks.ts): first game = 2 bronze + 1 silver.`,'');
 process.stdout.write(L.join('\n'));
