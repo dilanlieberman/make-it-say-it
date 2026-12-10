@@ -3,7 +3,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { TARGETS } from '../_shared/targets.ts';
 import { SCORING, scoreClue } from '../_shared/scoring.ts';
-import { pickTargetsFor } from '../_shared/ranks.ts';
+import { MASCOT_LEVELS, pickTargetsFor, rankFor, type MascotLevel } from '../_shared/ranks.ts';
 import type { AskResult, Target, Tier } from '../_shared/types.ts';
 
 // Haiku for speed (Dilan: the mascot must answer almost instantly). MISI_MODEL secret overrides.
@@ -102,15 +102,16 @@ function parseJson<T>(raw: string): T | null {
   try { return m ? JSON.parse(m[0]) as T : null; } catch { return null; }
 }
 
-async function candidatesFor(clue: string, retry = true): Promise<string[]> {
-  const raw = await claude(CANDIDATES_SYSTEM, `Clue: ${clue}`, 60);
+async function candidatesFor(clue: string, level: MascotLevel, retry = true): Promise<string[]> {
+  // The rank's mascot level shapes which answers come first (friendly = everyday word first).
+  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, `Clue: ${clue}`, 60);
   const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
   // Valid JSON with no candidates = clue too vague to answer: a normal miss, not an outage.
   if (Array.isArray(list) && list.length === 0) return [];
   const out = (Array.isArray(list) ? list : []).filter((c): c is string => typeof c === 'string' && c.trim() !== '')
     .map((c) => c.replace(/[."!?]/g, '').trim().slice(0, 60));
   if (!out.length) {
-    if (retry) return candidatesFor(clue, false); // Haiku occasionally replies in prose
+    if (retry) return candidatesFor(clue, level, false); // Haiku occasionally replies in prose
     throw new Error(`no candidates: ${raw.slice(0, 200)}`);
   }
   return out.slice(0, 5);
@@ -123,10 +124,15 @@ const SAME_SYSTEM = `Do any CANDIDATES name exactly the same thing as TARGET (sp
 JSON only: {"same":[0-based indexes]}`;
 
 // Which candidates are the target, by meaning (e.g. "Ulan Bator" = Ulaanbaatar). Accept list is the fast path.
-async function targetIndexes(target: Target, cands: string[]): Promise<Set<number>> {
+async function targetIndexes(target: Target, cands: string[], firstDecides = false): Promise<Set<number>> {
   const fast = new Set(cands.map((c, i) => (isTargetFast(target, c) ? i : -1)).filter((i) => i >= 0));
-  // Speed: the meaning check (a 2nd, sequential call) only runs when a lone candidate could be a hit.
-  if (fast.size || cands.length !== 1) return fast;
+  // Speed: the meaning check (a 2nd, sequential call) only runs when the answer it would say could be a hit:
+  // a lone candidate, or the first one when the level says the most likely answer (friendly / fair).
+  if (fast.size || (cands.length !== 1 && !firstDecides)) return fast;
+  if (firstDecides && cands.length > 1) {
+    const first = await targetIndexes(target, [cands[0]]);
+    return first.has(0) ? new Set([0]) : fast;
+  }
   try {
     const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 20);
     const same = parseJson<{ same?: unknown }>(raw)?.same;
@@ -139,12 +145,15 @@ async function targetIndexes(target: Target, cands: string[]): Promise<Set<numbe
 
 // Fight back, decided on the server: several answers fit and the target is one of them ->
 // say the most likely OTHER one. Exactly one fits -> say it (a hit if it's the target).
-function decide(cands: string[], targetIdx: Set<number>): { answer: string; hit: boolean } {
+function decide(cands: string[], targetIdx: Set<number>, level: MascotLevel): { answer: string; hit: boolean } {
   if (cands.length === 0) return { answer: 'Huh?', hit: false };
-  if (cands.length === 1) return { answer: cands[0], hit: targetIdx.has(0) };
-  const other = cands.findIndex((_, i) => !targetIdx.has(i));
-  if (other >= 0) return { answer: cands[other], hit: false };
-  return { answer: cands[0], hit: true }; // every candidate is the target (spelling variants)
+  // friendly / fair: say the most likely answer (the model already applied the level's ordering rule).
+  if (level === 'friendly' || level === 'fair' || cands.length === 1) return { answer: cands[0], hit: targetIdx.has(0) };
+  const others = cands.map((_, i) => i).filter((i) => !targetIdx.has(i));
+  if (!others.length) return { answer: cands[0], hit: true }; // every candidate is the target (spelling variants)
+  // tough: most likely OTHER answer. ruthless: the least obvious other answer.
+  const pick = level === 'ruthless' ? others[others.length - 1] : others[0];
+  return { answer: cands[pick], hit: false };
 }
 
 const TRUTH_SYSTEM = `Fact-check a word-game clue about a target. false ONLY if clearly factually wrong; true if true, partly true, vague, or unsure.
@@ -189,6 +198,7 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
   // 1v1: the guest plays the host's targets (ids must be real targets).
   const given = (body.targetIds ?? []).map((id) => TARGETS.find((t) => t.id === id)).filter(Boolean) as Target[];
   let targets = given;
+  let mascotLevel: MascotLevel = 'tough'; // 1v1 (given targets) keeps today's behaviour
   if (given.length !== 3) {
     // Rank (career points = sum of finished match totals) decides the tier mix; avoid recently played targets.
     const { data: past } = await db.from('misi_matches').select('total, finished, target_ids')
@@ -196,10 +206,11 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
     const career = (past ?? []).filter((m) => m.finished).reduce((sum, m) => sum + (m.total ?? 0), 0);
     const recent = (past ?? []).slice(0, 5).flatMap((m) => m.target_ids ?? []);
     targets = pickTargetsFor(career, recent);
+    mascotLevel = rankFor(career).mascot;
   }
   const { data, error } = await db
     .from('misi_matches')
-    .insert({ player_id: pid, target_ids: targets.map((t) => t.id) })
+    .insert({ player_id: pid, target_ids: targets.map((t) => t.id), mascot_level: mascotLevel })
     .select('id')
     .single();
   if (error) throw error;
@@ -225,7 +236,9 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   // Speed: AI calls, embedding + rarity and the DB checks all start NOW, in parallel.
   const ms: Record<string, number> = {};
   const timed = <T>(k: string, p: Promise<T>) => p.finally(() => { ms[k] = Date.now() - t0; });
-  const candsP = timed('model', candidatesFor(clue));
+  const levelP = db.from('misi_matches').select('mascot_level').eq('id', body.matchId).maybeSingle()
+    .then(({ data }) => ((data?.mascot_level ?? 'tough') as MascotLevel)).catch(() => 'tough' as MascotLevel);
+  const candsP = timed('model', levelP.then((level) => candidatesFor(clue, level)));
   const truthP = timed('truth', truthCheck(target, clue));
   const rarityP = timed('embed_rarity', embed(clue)
     .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
@@ -254,7 +267,8 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   try {
     const [cands, truth, rr] = await Promise.all([candsP, truthP, rarityP]);
     const t1 = Date.now();
-    ({ answer, hit } = decide(cands, await targetIndexes(target, cands)));
+    const level = await levelP;
+    ({ answer, hit } = decide(cands, await targetIndexes(target, cands, level === 'friendly' || level === 'fair'), level));
     ms.same = Date.now() - t1;
     ({ truthful, reason } = truth);
     ({ rarity, similar, embedding } = rr);
