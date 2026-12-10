@@ -1,6 +1,7 @@
 // Auth + presence shared by header and end screen (tiny store, no library)
 import { useEffect, useState } from 'react';
 import { api } from './deps';
+import { useLobby } from '../live';
 
 type Me = { uid: string; name: string | null } | null;
 let me: Me = null;
@@ -29,8 +30,8 @@ export function useMe(): Me {
   return me;
 }
 
+// Presence comes from E's lobby (Supabase Realtime presence)
 export function usePresence(): number | null {
-  const [n, setN] = useState<number | null>(null);
-  useEffect(() => api.joinPresence?.(setN), []);
-  return n;
+  const lobby = useLobby();
+  return lobby.connected ? lobby.online : null;
 }

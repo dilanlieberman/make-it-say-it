@@ -16,7 +16,6 @@ type Api = {
   uploadCard?(matchId: string, png: Blob): Promise<string>;
   subscribeLeaderboard?(onChange: () => void): () => void;
   subscribeFeed?(onEvent: (e: FeedEvent) => void): () => void;
-  joinPresence?(onCount: (n: number) => void): () => void;
 };
 export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
 // Fields C is adding to shared types; read defensively
