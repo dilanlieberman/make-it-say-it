@@ -34,7 +34,7 @@ See file.
 ```ts
 ask(input: { targetId: string; clue: string; attempt: number; matchId: string }): Promise<AskResult>
 startMatch(playerName: string): Promise<{ matchId: string; targets: Target[] }>
-finishMatch(matchId: string): Promise<{ total: number; rank: number }>
+finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }>
 getLeaderboard(limit?: number): Promise<LeaderboardRow[]>
 ```
 Until the backend is live, `api.ts` exports a **mock** with the same signatures so B can build against it.
