@@ -68,34 +68,65 @@ async function claude(system: string, user: string, maxTokens: number): Promise<
   return text;
 }
 
-// The mascot never sees the target: it only reads the clue, so it can't cheat either way.
-const MASCOT_SYSTEM = `You are the mascot in a word game. The player writes a clue; you reply with EXACTLY ONE word (or one proper name, e.g. "Burkina Faso" counts as one name) that the clue describes.
-Rules:
-- You fight back. If the clue fits more than one answer, deliberately give a DIFFERENT valid answer than the most obvious one.
-- Only give the obvious answer when the clue truly fits nothing else.
-- Never say anything that isn't a real, correct answer to the clue.
-- Output only the word. No punctuation, no explanation.`;
+// The mascot never sees the target: it lists the answers the clue fits; the SERVER decides what it says.
+const CANDIDATES_SYSTEM = `You play a word game. Given a clue, list the distinct answers that genuinely fit EVERY part of the clue.
+- Each answer is ONE word or one proper name (e.g. "Burkina Faso").
+- Most likely answer first. At most 5.
+- If the clue identifies exactly one thing, list only that one.
+- Only real, correct answers. No near-misses.
+Reply with JSON only: {"candidates": ["...", "..."]}`;
 
-const TRUTH_SYSTEM = `You are a strict fact checker for a word game. Given a target and a clue, decide whether the clue is factually true about the target. Reply with only "true" or "false".`;
-
-async function mascotAnswer(clue: string): Promise<string> {
-  const raw = await claude(MASCOT_SYSTEM, `Clue: ${clue}`, 40);
-  return raw.split('\n')[0].replace(/[."'!?]/g, '').trim().slice(0, 60);
+function parseJson<T>(raw: string): T | null {
+  const m = raw.match(/\{[\s\S]*\}/);
+  try { return m ? JSON.parse(m[0]) as T : null; } catch { return null; }
 }
 
-const SAME_SYSTEM = `You judge a word game. Does the ANSWER name the same thing as the TARGET (alternate spelling, transliteration, nickname, or synonym for the exact same entity)? A related or broader/narrower thing does NOT count. Reply only "yes" or "no".`;
-
-// Hit by meaning: accept list is the fast path; otherwise ask the model (e.g. "Ulan Bator" = Ulaanbaatar).
-async function sameThing(target: Target, answer: string): Promise<boolean> {
-  const a = norm(answer);
-  if (target.accept.includes(a) || a === norm(target.word)) return true;
-  const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nANSWER: ${answer}`, 10);
-  return raw.toLowerCase().startsWith('yes');
+async function candidatesFor(clue: string): Promise<string[]> {
+  const raw = await claude(CANDIDATES_SYSTEM, `Clue: ${clue}`, 120);
+  const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
+  const out = (Array.isArray(list) ? list : []).filter((c): c is string => typeof c === 'string' && c.trim() !== '')
+    .map((c) => c.replace(/[."!?]/g, '').trim().slice(0, 60));
+  if (!out.length) throw new Error(`no candidates: ${raw.slice(0, 200)}`);
+  return out.slice(0, 5);
 }
 
-async function truthCheck(target: Target, clue: string): Promise<boolean> {
-  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 10);
-  return raw.toLowerCase().startsWith('true');
+const squash = (s: string) => norm(s).replace(/ /g, '');
+const isTargetFast = (t: Target, a: string) => [t.word, ...t.accept].some((v) => squash(v) === squash(a));
+
+const SAME_SYSTEM = `You judge a word game. Which of the CANDIDATES name the same thing as the TARGET (alternate spelling, transliteration, nickname, or synonym for the exact same entity)? Related, broader or narrower things do NOT count.
+Reply with JSON only: {"same": [indexes of matching candidates, 0-based]}`;
+
+// Which candidates are the target, by meaning (e.g. "Ulan Bator" = Ulaanbaatar). Accept list is the fast path.
+async function targetIndexes(target: Target, cands: string[]): Promise<Set<number>> {
+  const fast = new Set(cands.map((c, i) => (isTargetFast(target, c) ? i : -1)).filter((i) => i >= 0));
+  if (fast.size) return fast;
+  try {
+    const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 40);
+    const same = parseJson<{ same?: unknown }>(raw)?.same;
+    return new Set((Array.isArray(same) ? same : []).filter((i): i is number => Number.isInteger(i) && i >= 0 && i < cands.length));
+  } catch (e) {
+    console.error('same-thing check failed', e);
+    return fast;
+  }
+}
+
+// Fight back, decided on the server: several answers fit and the target is one of them ->
+// say the most likely OTHER one. Exactly one fits -> say it (a hit if it's the target).
+function decide(cands: string[], targetIdx: Set<number>): { answer: string; hit: boolean } {
+  if (cands.length === 1) return { answer: cands[0], hit: targetIdx.has(0) };
+  const other = cands.findIndex((_, i) => !targetIdx.has(i));
+  if (other >= 0) return { answer: cands[other], hit: false };
+  return { answer: cands[0], hit: true }; // every candidate is the target (spelling variants)
+}
+
+const TRUTH_SYSTEM = `You fact-check clues in a word game. Mark a clue false ONLY if it is clearly factually wrong about the target. If it is true, partly true, vague, subjective, or you are unsure, it counts as true.
+Reply with JSON only: {"truthful": true|false, "reason": "short reason, only when false"}`;
+
+async function truthCheck(target: Target, clue: string): Promise<{ truthful: boolean; reason?: string }> {
+  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 80);
+  const r = parseJson<{ truthful?: unknown; reason?: unknown }>(raw);
+  if (!r || r.truthful !== false) return { truthful: true };
+  return { truthful: false, reason: typeof r.reason === 'string' ? r.reason.slice(0, 160) : 'That clue is not true.' };
 }
 
 // Vector rarity: embed the clue with the Edge runtime's built-in gte-small (no extra key),
@@ -166,23 +197,23 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const attemptNo = (prior.data?.length ?? 0) + 1;
 
   const clueNorm = norm(clue);
-  // Core rule: make it say it WITHOUT saying it. Clue containing the target (or a variant) = no cheating.
-  const padded = ` ${clueNorm} `;
-  const squashed = clueNorm.replace(/ /g, '');
-  const cheat = [target.word, ...target.accept].map(norm).filter(Boolean)
-    .some((v) => padded.includes(` ${v} `) || (v.length >= 5 && squashed.includes(v.replace(/ /g, ''))));
+  // Core rule: make it say it WITHOUT saying it. Only the target word itself (ignoring spaces/punctuation) is cheating;
+  // synonyms from the accept list are fine ("water bear" for Tardigrade).
+  const w = norm(target.word);
+  const cheat = w.length >= 4 ? squash(clue).includes(w.replace(/ /g, '')) : ` ${clueNorm} `.includes(` ${w} `);
   if (cheat) {
     const r: AskResult = { answer: 'Cheater', hit: false, truthful: false, rarity: 0, score: 0, mascotState: 'smug' };
-    return json({ ...r, cheat: true });
+    return json({ ...r, cheat: true, reason: `Your clue says "${target.word}". Make it say it without saying it!` });
   }
   // Embedding + rarity runs alongside the AI calls; if it fails we still play (rarity falls back to unique).
   const rarityP = embed(clue)
     .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
     .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; });
-  let answer: string, truthful: boolean, rarity: number, similar: string[], embedding: number[] | null;
+  let answer: string, hit: boolean, truthful: boolean, reason: string | undefined, rarity: number, similar: string[], embedding: number[] | null;
   try {
-    let rr;
-    [answer, truthful, rr] = await Promise.all([mascotAnswer(clue), truthCheck(target, clue), rarityP]);
+    const [cands, truth, rr] = await Promise.all([candidatesFor(clue), truthCheck(target, clue), rarityP]);
+    ({ answer, hit } = decide(cands, await targetIndexes(target, cands)));
+    ({ truthful, reason } = truth);
     ({ rarity, similar, embedding } = rr);
   } catch (e) {
     // AI (or DB) down: answer with a wrong word, score nothing, and don't use up the attempt.
@@ -192,8 +223,6 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     const r: AskResult = { answer: word, hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'dodging' };
     return json(r);
   }
-  let hit = false;
-  try { hit = await sameThing(target, answer); } catch (e) { console.error('same-thing check failed', e); hit = target.accept.includes(norm(answer)); }
   const wordCount = clueNorm.split(' ').filter(Boolean).length || 1;
   const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful, tier: target.tier }) : 0;
 
@@ -205,7 +234,7 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   if (ins.error) throw ins.error;
 
   const result: AskResult = { answer, hit, truthful, rarity, score, mascotState: hit ? 'exploding' : 'dodging', similar };
-  return json(result);
+  return json(truthful ? result : { ...result, reason });
 }
 
 // Claim a unique username for this player. Returns 409 if someone else has it.
