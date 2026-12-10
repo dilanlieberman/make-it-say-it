@@ -79,7 +79,7 @@ export default function App() {
       {view === 'rules' && <RulesCard onGo={() => setView('game')} />}
       {view === 'game' && <Game key={matchKey} onHome={home} onLive={() => setView('live')} />}
       {view === 'board' && <div className="screen"><Leaderboard /></div>}
-      {view === 'live' && <Live.LiveMatch onExit={home} />}
+      {view === 'live' && <Live.LiveMatch onExit={home} onSolo={battle} />}
     </div>
   );
 }
