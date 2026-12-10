@@ -10,7 +10,18 @@ type Api = {
   // playerName is an extra optional arg we pass (name is asked at the END); harmless if backend ignores it
   finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }>;
   getLeaderboard(limit?: number): Promise<LeaderboardRow[]>;
+  // Supabase showcase (C adds these; all optional so the UI degrades gracefully)
+  signIn?(): Promise<{ uid: string; name: string | null }>;
+  claimName?(name: string): Promise<void>;
+  uploadCard?(matchId: string, png: Blob): Promise<string>;
+  subscribeLeaderboard?(onChange: () => void): () => void;
+  subscribeFeed?(onEvent: (e: FeedEvent) => void): () => void;
+  joinPresence?(onCount: (n: number) => void): () => void;
 };
+export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
+// Fields C is adding to shared types; read defensively
+export type AskExtra = { similar?: string[] };
+export type RowExtra = { cardUrl?: string };
 
 const apiMods = import.meta.glob('../lib/api.ts', { eager: true }) as Record<string, Partial<Api>>;
 const mascotMods = import.meta.glob('../mascot/Mascot.tsx', { eager: true }) as Record<string, { Mascot?: ComponentType<MascotProps> }>;
@@ -71,6 +82,6 @@ const mock: Api = {
 };
 
 const real = Object.values(apiMods)[0];
-export const api: Api = real && real.ask && real.startMatch ? (real as Api) : mock;
+export const api: Api = real && real.ask && real.startMatch ? (real as unknown as Api) : mock;
 
 export const MascotImpl: ComponentType<MascotProps> | null = Object.values(mascotMods)[0]?.Mascot ?? null;

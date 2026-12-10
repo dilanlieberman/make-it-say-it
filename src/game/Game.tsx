@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MascotState, Target } from '../types';
-import { api } from './deps';
+import { api, type AskExtra } from './deps';
+import { RarityBadge } from './Rarity';
+import { ResultCard } from './ResultCard';
+import { setMyName, useMe } from './session';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
@@ -9,7 +12,8 @@ const ROUNDS = 3;
 const NAME_KEY = 'missName';
 
 type Phase = 'loading' | 'playing' | 'between' | 'done';
-type Attempt = { clue: string; answer: string; hit: boolean; score: number };
+type Attempt = { clue: string; answer: string; hit: boolean; score: number; rarity: number; similar?: string[] };
+export type BestClue = { clue: string; target: string; rarity: number } | null;
 
 export function Game() {
   const [phase, setPhase] = useState<Phase>('loading');
@@ -25,6 +29,7 @@ export function Game() {
   const [total, setTotal] = useState(0);
   const [pop, setPop] = useState<number | null>(null);
   const [roundResults, setRoundResults] = useState<number[]>([]);
+  const [best, setBest] = useState<BestClue>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const roundOver = useRef(false);
   const roundRef = useRef(0);
@@ -48,6 +53,7 @@ export function Game() {
     roundRef.current = 0;
     setTotal(0);
     setRoundResults([]);
+    setBest(null);
     beginRound();
     setPhase('playing');
   }, []);
@@ -98,7 +104,9 @@ export function Game() {
     try {
       const res = await api.ask({ targetId: targets[round].id, clue: c, attempt: attempts.length + 1, matchId });
       if (roundOver.current) return; // timer ran out mid-request
-      setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score }]);
+      setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score, rarity: res.rarity, similar: (res as AskExtra).similar }]);
+      // Best clue for the share card: landed clues beat misses, then rarer wins
+      if (res.hit) setBest((b) => (!b || res.rarity > b.rarity ? { clue: c, target: targets[round].word, rarity: res.rarity } : b));
       setMascot('talking');
       setLine(res.answer);
       setClue('');
@@ -128,7 +136,7 @@ export function Game() {
   }
 
   if (phase === 'done') {
-    return <MatchEnd matchId={matchId} total={total} results={roundResults} onAgain={start} />;
+    return <MatchEnd matchId={matchId} total={total} results={roundResults} best={best} onAgain={start} />;
   }
 
   const target = targets[round];
@@ -164,7 +172,8 @@ export function Game() {
       <ul className="attempts">
         {attempts.map((a, i) => (
           <li key={i} className={a.hit ? 'hit' : 'miss'}>
-            <span className="clue">“{a.clue}”</span> → <b>{a.answer}</b>
+            <div><span className="clue">“{a.clue}”</span> → <b>{a.answer}</b></div>
+            {i === attempts.length - 1 && <RarityBadge rarity={a.rarity} similar={a.similar} />}
           </li>
         ))}
       </ul>
@@ -188,8 +197,9 @@ export function Game() {
   );
 }
 
-function MatchEnd({ matchId, total, results, onAgain }: { matchId: string; total: number; results: number[]; onAgain: () => void }) {
-  const [name, setName] = useState(localStorage.getItem(NAME_KEY) || '');
+function MatchEnd({ matchId, total, results, best, onAgain }: { matchId: string; total: number; results: number[]; best: BestClue; onAgain: () => void }) {
+  const me = useMe();
+  const [name, setName] = useState(me?.name || localStorage.getItem(NAME_KEY) || '');
   const [saved, setSaved] = useState<{ total: number; rank: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [lbKey, setLbKey] = useState(0);
@@ -202,6 +212,8 @@ function MatchEnd({ matchId, total, results, onAgain }: { matchId: string; total
     setSaving(true);
     localStorage.setItem(NAME_KEY, n);
     try {
+      await api.claimName?.(n).catch(() => {}); // Auth: name saved on the anon user
+      setMyName(n);
       const r = await api.finishMatch(matchId, n);
       setSaved({ total: r.total || total, rank: r.rank });
       setLbKey((k) => k + 1);
@@ -226,17 +238,22 @@ function MatchEnd({ matchId, total, results, onAgain }: { matchId: string; total
 
       {!saved ? (
         <form className="clue-form" onSubmit={save}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name for the leaderboard" maxLength={20} autoFocus />
-          <button disabled={!name.trim() || saving}>{saving ? '…' : 'Save'}</button>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Claim your name" maxLength={20} autoFocus />
+          <button disabled={!name.trim() || saving}>{saving ? '…' : 'Claim'}</button>
         </form>
       ) : (
-        <div className="rank">You're <b>#{saved.rank}</b></div>
+        <>
+          <div className="rank">You're <b>#{saved.rank}</b></div>
+          <ResultCard matchId={matchId} name={name.trim()} total={saved.total} best={best} />
+        </>
       )}
 
       <div className="row">
         <button className="primary" onClick={onAgain}>Play again</button>
         <button className="ghost" onClick={share}>Share</button>
       </div>
+      {/* Session E's live 1v1 (src/live/) takes over at ?live=1 */}
+      <a className="ghost live-btn" href="?live=1">⚔️ Play live 1v1</a>
 
       <Leaderboard key={lbKey} highlightRank={saved?.rank} />
     </div>
