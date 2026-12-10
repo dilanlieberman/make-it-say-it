@@ -28,7 +28,7 @@ export function Leaderboard({ highlight, highlightRank, big, limit = 10 }: { hig
             <li key={i} className={r.name === highlight || i + 1 === highlightRank ? 'me' : ''}>
               <span className="pos">{i + 1}</span>
               {r.cardUrl ? <img className="thumb" src={r.cardUrl} alt="" loading="lazy" /> : <span className="thumb" />}
-              <span className="name">{r.name}{r.tier && <small className={`row-tier tier-${r.tier}`}>{r.tier}</small>}</span>
+              <span className="name">{r.name}{(r.ratingTier ?? r.tier) && <small className={`row-tier tier-${(r.ratingTier ?? r.tier)!.toLowerCase()}`}>{r.ratingTier ?? r.tier}</small>}</span>
               <span className="pts">{r.rating != null ? `🏆 ${r.rating.toLocaleString()}` : r.total}</span>
             </li>
           ))}

@@ -20,9 +20,10 @@ type Api = {
 export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
 // Fields C is adding to shared types; read defensively
 export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string; degraded?: boolean };
-export type RowExtra = { cardUrl?: string; rating?: number; tier?: string };
+export type RowExtra = { cardUrl?: string; rating?: number; ratingTier?: string; tier?: string };
 // Trophy-style rating from session E's migration; optional until it lands
-export type RatingExtra = { ratingBefore?: number; ratingAfter?: number; tier?: string; vs?: 'human' | 'bot' };
+// ratingTier = display name ('Bronze'…'Diamond'); tier is the older lowercase field, kept as a fallback
+export type RatingExtra = { ratingBefore?: number; ratingAfter?: number; ratingTier?: string; tier?: string; vs?: 'human' | 'bot' };
 
 const apiMods = import.meta.glob('../lib/api.ts', { eager: true }) as Record<string, Partial<Api>>;
 const mascotMods = import.meta.glob('../mascot/Mascot.tsx', { eager: true }) as Record<string, { Mascot?: ComponentType<MascotProps> }>;

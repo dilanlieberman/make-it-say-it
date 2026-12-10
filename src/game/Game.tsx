@@ -321,7 +321,7 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
       <div className="muted">{won}/{results.length} words landed</div>
 
       {result?.ratingAfter != null && result.ratingBefore != null && (
-        <RatingDelta before={result.ratingBefore} after={result.ratingAfter} tier={result.tier} />
+        <RatingDelta before={result.ratingBefore} after={result.ratingAfter} tier={result.ratingTier ?? result.tier} />
       )}
       {result && <div className="rank">You're <b>#{result.rank}</b></div>}
 
