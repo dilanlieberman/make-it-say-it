@@ -13,6 +13,7 @@ type Api = {
   // Supabase showcase (C adds these; all optional so the UI degrades gracefully)
   signIn?(): Promise<{ uid: string; name: string | null }>;
   claimName?(name: string): Promise<void>;
+  setEmail?(email: string): Promise<void>;
   uploadCard?(matchId: string, png: Blob): Promise<string>;
   subscribeLeaderboard?(onChange: () => void): () => void;
   subscribeFeed?(onEvent: (e: FeedEvent) => void): () => void;

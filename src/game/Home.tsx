@@ -3,7 +3,7 @@ import { MascotView } from './MascotView';
 import { loadStats } from './stats';
 import { useMe, usePresence } from './session';
 import { QR } from './QR';
-import { AuthSheet, useAuth } from './auth';
+import { AuthChip } from './auth';
 import { SupabasePanel } from './SupabasePanel';
 import { api, type RowExtra } from './deps';
 import type { LeaderboardRow } from '../types';
@@ -34,8 +34,6 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
   const online = usePresence();
   const mascotSize = useMascotSize();
   const name = me?.name || localStorage.getItem('missName');
-  const auth = useAuth();
-  const [sheet, setSheet] = useState(false);
   const [stack, setStack] = useState(false);
   const [leader, setLeader] = useState<(LeaderboardRow & RowExtra) | null>(null);
 
@@ -47,7 +45,6 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
 
   return (
     <div className="home3">
-      {sheet && <AuthSheet auth={auth} onClose={() => setSheet(false)} />}
       {stack && <div className="sheet-backdrop" onClick={() => setStack(false)}><div className="sheet" onClick={(e) => e.stopPropagation()}><SupabasePanel /><button className="primary sheet-btn" onClick={() => setStack(false)}>Back to the game</button></div></div>}
       <div className="h3-bars">
         <div className="stat"><span className="stat-ico">🏆</span><b>{(stats.rating ?? stats.total).toLocaleString()}</b></div>
@@ -57,11 +54,11 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
 
       <div className="h3-id">
         <div>
-          <div className="h3-name">{!auth.anon && <span className="lock" title="Signed in">🔒</span>}{name || (!auth.anon && auth.email?.split('@')[0]) || 'New player'}</div>
+          <div className="h3-name">{name || 'New player'}</div>
           {online !== null && <div className="online small">● {online} playing now</div>}
         </div>
         <div className="h3-actions">
-          <button className={`h3-auth ${auth.anon ? '' : 'in'}`} onClick={() => setSheet(true)}>{auth.anon ? 'Sign in' : '🔒 Account'}</button>
+          <AuthChip />
           <button className="h3-board" onClick={onBoard} aria-label="Leaderboard">🏆</button>
         </div>
       </div>
