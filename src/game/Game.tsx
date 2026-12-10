@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MascotState, Target } from '../types';
-import { api, type AskExtra, type RatingExtra } from './deps';
+import { api, type AskExtra, type ClueStats, type RatingExtra } from './deps';
 import { RarityBadge, rarityInfo } from './Rarity';
 import { ResultCard } from './ResultCard';
 import { setMyName, useMe } from './session';
-import { recordMatch, recordRank, recordRating } from './stats';
+import { loadStats, recordMatch, recordRank, recordRating } from './stats';
 import { SITE_URL } from './site';
 import { recordTelemetry } from './telemetry';
 import { MascotView } from './MascotView';
@@ -36,12 +36,18 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   const [best, setBest] = useState<BestClue>(null);
   const [krillions, setKrillions] = useState(0);
   // Teaching moments: hit/timeout banner, miss reason, round splash
-  const [banner, setBanner] = useState<{ kind: 'hit' | 'timeout'; title: string; chips: string[] } | null>(null);
+  const [banner, setBanner] = useState<{ kind: 'hit' | 'timeout'; title: string; chips: string[]; meter?: { you: number; max: number; avg?: number; best?: number } } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [splash, setSplash] = useState<string | null>(null);
+  // Motivation: ghost of the room's average/record for this word, and the real score per round
+  const [ghost, setGhost] = useState<ClueStats | null>(null);
+  const [roundScores, setRoundScores] = useState<{ word: string; score: number }[]>([]);
+  const [nudge, setNudge] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const roundOver = useRef(false);
   const roundRef = useRef(0);
+  const realScore = useRef(0);
+  const extraHold = useRef(0); // longer pause when there are more reward chips to read // this round's actual points (endRound gets 1 for a 0-pt landed clue)
   const [loadError, setLoadError] = useState(false);
 
   const start = useCallback(async () => {
@@ -63,6 +69,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     roundRef.current = 0;
     setTotal(0);
     setRoundResults([]);
+    setRoundScores([]);
     setBest(null);
     setKrillions(0);
     beginRound();
@@ -78,6 +85,8 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setLine(undefined);
     setBanner(null);
     setHint(null);
+    setNudge(null);
+    setGhost(null);
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
@@ -95,6 +104,9 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     if (roundOver.current) return;
     roundOver.current = true;
     setRoundResults((r) => [...r, points]);
+    const scored = { word: targets[roundRef.current]?.word ?? '', score: realScore.current }; // read before reset
+    realScore.current = 0;
+    setRoundScores((r) => [...r, scored]);
     if (points === 0) {
       setMascot('smug');
       setLine("Time's up. Too easy.");
@@ -112,7 +124,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       // Round splash: "Round 2 · Silver"
       setSplash(`Round ${next + 1} · ${targets[next]?.tier ?? ''}`);
       setTimeout(() => setSplash(null), 1000);
-    }, points > 0 ? 2400 : 2000);
+    }, points > 0 ? 2400 + extraHold.current : 2000);
   }
 
   async function submit(e: React.FormEvent) {
@@ -135,6 +147,8 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         setHint('⚡ Mascot overloaded, try again. That one didn’t count.');
         return;
       }
+      const stats = (res as AskExtra).stats;
+      if (stats) setGhost(stats);
       setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score, rarity: res.rarity, similar: (res as AskExtra).similar }]);
       // Best clue for the share card: landed clues beat misses, then rarer wins
       if (res.hit && res.rarity >= 100) setKrillions((k) => k + 1);
@@ -156,11 +170,20 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         const n = attempts.length + 1;
         const words = c.split(/\s+/).length;
         const r = rarityInfo(res.rarity);
-        setBanner({ kind: 'hit', title: `Nailed it +${res.score}`, chips: [
+        const word = targets[round].word;
+        const chips = [
           n === 1 ? '×3 first try' : n === 2 ? '×2 second try' : '×1',
-          `${r.icon} ${r.label}`,
+          `${r.icon} ${r.label} clue`,
           `${words} word${words === 1 ? '' : 's'}`,
-        ] });
+        ];
+        // Comparison chips: how this stacks up against everyone else and against you
+        if (stats?.percentile != null) chips.push(`Better than ${Math.round(stats.percentile)}% on ${word}`);
+        if (stats?.yourBestOnTarget != null && res.score >= stats.yourBestOnTarget) chips.push('🔥 Your best on this word!');
+        if (stats?.targetBest != null && res.score >= stats.targetBest) chips.push('👑 New record on this word!');
+        extraHold.current = Math.max(0, chips.length - 3) * 300 + (stats?.maxPossible ? 600 : 0);
+        chips.forEach((_, i) => setTimeout(() => navigator.vibrate?.(18), 150 + i * 300)); // tick per chip
+        setBanner({ kind: 'hit', title: `Nailed it +${res.score}`, chips, meter: stats?.maxPossible ? { you: res.score, max: stats.maxPossible, avg: stats.targetAvg, best: stats.targetBest } : undefined });
+        realScore.current = res.score;
         endRound(res.score || 1);
       } else {
         setTimeout(() => { if (!roundOver.current) setMascot(res.mascotState === 'exploding' ? 'dodging' : res.mascotState); }, 700);
@@ -175,6 +198,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
           : res.mascotState === 'dodging'
             ? '😏 Too vague: it picked another answer. Be more specific.'
             : '✗ Not it. Try a sharper clue.');
+        if (stats?.targetAvg != null) {
+          setNudge(stats.targetPlays
+            ? `${stats.targetPlays} players have tried ${targets[round].word}. Average ${Math.round(stats.targetAvg)} pts. Keep going.`
+            : `Average here: ${Math.round(stats.targetAvg)} pts. Keep going.`);
+        }
         inputRef.current?.focus();
       }
     } catch {
@@ -192,7 +220,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   }
 
   if (phase === 'done') {
-    return <MatchEnd matchId={matchId} total={total} results={roundResults} best={best} krillions={krillions} onAgain={start} onHome={onHome} onLive={onLive} />;
+    return <MatchEnd matchId={matchId} total={total} results={roundResults} roundScores={roundScores} best={best} krillions={krillions} onAgain={start} onHome={onHome} onLive={onLive} />;
   }
 
   const target = targets[round];
@@ -215,12 +243,20 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
 
       <div className="timer"><div className="timer-bar" style={{ width: `${(timeLeft / ROUND_SECONDS) * 100}%` }} /></div>
       <div className={`time ${timeLeft <= 5 ? 'urgent' : ''}`}>{timeLeft}s</div>
+      {ghost && (ghost.targetAvg != null || ghost.targetBest != null) && (
+        <div className="ghost">
+          <span>👻 Room avg <b>{Math.round(ghost.targetAvg ?? 0)}</b></span>
+          {ghost.targetBest != null && <span>👑 Record <b>{Math.round(ghost.targetBest)}</b></span>}
+          {ghost.yourBestOnTarget != null && <span>Your best <b>{Math.round(ghost.yourBestOnTarget)}</b></span>}
+        </div>
+      )}
 
       {splash && <div className="splash"><span>{splash}</span></div>}
       {banner && (
         <div className={`banner banner-${banner.kind}`}>
           <div className="banner-title">{banner.title}</div>
-          <div className="banner-chips">{banner.chips.map((c) => <span key={c}>{c}</span>)}</div>
+          <div className="banner-chips">{banner.chips.map((c, i) => <span key={c} style={{ animationDelay: `${i * 0.3}s` }}>{c}</span>)}</div>
+          {banner.meter && <ScoreMeter {...banner.meter} delay={banner.chips.length * 0.3} />}
         </div>
       )}
 
@@ -233,7 +269,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         <p className="howto">Ask one question. <b>Don't say the word.</b> Clock starts when you type.</p>
       )}
 
-      {hint && phase === 'playing' && <div className="hint" key={attempts.length}>{hint}</div>}
+      {hint && phase === 'playing' && <div className="hint" key={attempts.length}>{hint}{nudge && <div className="nudge">{nudge}</div>}</div>}
 
       <ul className="attempts">
         {attempts.map((a, i) => (
@@ -263,7 +299,9 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   );
 }
 
-function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, onLive }: { matchId: string; total: number; results: number[]; best: BestClue; krillions: number; onAgain: () => void; onHome: () => void; onLive: () => void }) {
+function MatchEnd({ matchId, total, results, roundScores, best, krillions, onAgain, onHome, onLive }: { matchId: string; total: number; results: number[]; roundScores: { word: string; score: number }[]; best: BestClue; krillions: number; onAgain: () => void; onHome: () => void; onLive: () => void }) {
+  // Snapshot of the player's history BEFORE this match is recorded (useState init runs before effects)
+  const [prior] = useState(() => loadStats());
   // Home-screen stats: count this match once
   useEffect(() => { recordMatch(matchId, total, krillions); }, [matchId, total, krillions]);
   const me = useMe();
@@ -317,39 +355,79 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
     else { await navigator.clipboard?.writeText(`${text} ${url}`); alert('Link copied!'); }
   }
 
+  // Report: backend numbers when present, else the player's own history on this device
+  const rep = result?.report;
+  const hist = prior.history ?? [];
+  const last5 = hist.slice(-5);
+  const prevBest = rep?.yourPrevBest ?? (prior.matches ? prior.best : undefined);
+  const last5Avg = rep?.yourLast5Avg ?? (last5.length ? Math.round(last5.reduce((a, b) => a + b, 0) / last5.length) : undefined);
+  const newPB = rep?.newPersonalBest ?? (prevBest != null && total > prevBest);
+  const rows = rep?.perTarget?.length ? rep.perTarget : roundScores.map((r) => ({ ...r, yourScore: r.score, avg: undefined as number | undefined, best: undefined as number | undefined, percentile: undefined as number | undefined }));
+  const arrow = (a: number, b: number) => (a > b ? <span className="up">↑ {a - b}</span> : a < b ? <span className="down">↓ {b - a}</span> : <span>=</span>);
+
+  useEffect(() => { if (newPB) navigator.vibrate?.([30, 60, 30]); }, [newPB]);
+
   return (
-    <div className="screen center end">
-      <MascotView state={won >= 2 ? 'sad' : 'smug'} line={won >= 2 ? 'You got me…' : 'Is that all?'} size={150} />
-      <div className="label">Final score</div>
-      <div className="big-score">{total}</div>
-      <div className="muted">{won}/{results.length} words landed</div>
+    <div className="screen end report">
+      <div className="rp-head">
+        <MascotView state={won >= 2 ? 'sad' : 'smug'} size={64} />
+        <div className="rp-headline">
+          {rep?.matchPercentile != null
+            ? <>Better than <b>{Math.round(rep.matchPercentile)}%</b> of players tonight</>
+            : won === results.length ? <>You beat the AI on <b>every word</b></> : <>You landed <b>{won}/{results.length}</b> words</>}
+        </div>
+      </div>
+
+      <div className="rp-score">
+        <div className="big-score">{total}</div>
+        {newPB && <div className="rp-pb">🎉 NEW PERSONAL BEST</div>}
+      </div>
+
+      <div className="rp-table">
+        <div className="rp-row rp-th"><span>Word</span><span>You</span>{rep?.perTarget && <><span>Avg</span><span>Best</span></>}</div>
+        {rows.map((r, i) => (
+          <div key={i} className="rp-row" style={{ animationDelay: `${0.15 + i * 0.15}s` }}>
+            <span className="rp-word">{r.word}</span>
+            <span className={r.yourScore > 0 ? 'g' : 'muted'}>{r.yourScore}</span>
+            {rep?.perTarget && <><span className="muted">{r.avg != null ? Math.round(r.avg) : '–'}</span><span className="muted">{r.best != null ? Math.round(r.best) : '–'}</span></>}
+            {r.percentile != null && <span className="rp-pct">top {Math.max(1, 100 - Math.round(r.percentile))}%</span>}
+          </div>
+        ))}
+      </div>
+
+      <div className="rp-you">
+        {prevBest == null
+          ? <span>First match. <b>That’s the bar to beat.</b></span>
+          : <>
+              <span>vs your best <b>{prevBest}</b> {arrow(total, prevBest)}</span>
+              {last5Avg != null && <span>vs last {Math.min(5, hist.length)} avg <b>{last5Avg}</b> {arrow(total, last5Avg)}</span>}
+            </>}
+        {rep?.avgMatch != null && <span>vs everyone’s avg <b>{Math.round(rep.avgMatch)}</b> {arrow(total, Math.round(rep.avgMatch))}</span>}
+      </div>
 
       {result?.ratingAfter != null && result.ratingBefore != null && (
         <RatingDelta before={result.ratingBefore} after={result.ratingAfter} tier={result.ratingTier ?? result.tier} />
       )}
-      {result && <div className="rank">You're <b>#{result.rank}</b></div>}
 
+      <div className="row">
+        <button className="primary rp-again" onClick={onAgain}>Play again</button>
+      </div>
+      <div className="row">
+        <button className="ghost" onClick={share}>Share</button>
+        <button className="ghost" onClick={onHome}>🏠 Home</button>
+      </div>
+
+      {result && <div className="rank">You're <b>#{result.rank}</b> on the board</div>}
       {!claimed ? (
-        <>
-          <form className="clue-form" onSubmit={save}>
-            <input value={name} onChange={(e) => { setName(e.target.value); setNameError(null); }} placeholder="Claim your name for the board" maxLength={20} />
-            <button disabled={!name.trim() || saving}>{saving ? '…' : 'Claim'}</button>
-          </form>
-        </>
+        <form className="clue-form" onSubmit={save}>
+          <input value={name} onChange={(e) => { setName(e.target.value); setNameError(null); }} placeholder="Claim your name for the board" maxLength={20} />
+          <button disabled={!name.trim() || saving}>{saving ? '…' : 'Claim'}</button>
+        </form>
       ) : (
         result && <ResultCard matchId={matchId} name={name.trim() || 'Player'} total={result.total} best={best} />
       )}
       {nameError && <div className="hint">{nameError}</div>}
-
-      <div className="row">
-        <button className="primary" onClick={onAgain}>Play again</button>
-        <button className="ghost" onClick={share}>Share</button>
-      </div>
-      {/* Session E's live 1v1 (src/live/) takes over at ?live=1 */}
-      <div className="row">
-        <button className="ghost" onClick={onLive}>⚔️ Live 1v1</button>
-        <button className="ghost" onClick={onHome}>🏠 Home</button>
-      </div>
+      <button className="ghost" onClick={onLive}>⚔️ Live 1v1</button>
 
       <Leaderboard key={lbKey} highlightRank={result?.rank} />
     </div>
@@ -384,4 +462,19 @@ const finishing = new Map<string, ReturnType<typeof api.finishMatch>>();
 function finishOnce(matchId: string, name?: string) {
   if (!finishing.has(matchId)) finishing.set(matchId, api.finishMatch(matchId, name));
   return finishing.get(matchId)!;
+}
+
+// "Your score 320 ▮▮▮▮▯ best possible 450", with the room's average and record marked
+function ScoreMeter({ you, max, avg, best, delay = 0 }: { you: number; max: number; avg?: number; best?: number; delay?: number }) {
+  const pct = (v: number) => `${Math.min(100, Math.max(0, (v / max) * 100))}%`;
+  return (
+    <div className="meter" style={{ animationDelay: `${delay}s` }}>
+      <div className="meter-bar">
+        <div className="meter-fill" style={{ width: pct(you), animationDelay: `${delay}s` }} />
+        {avg != null && <i className="meter-mark avg" style={{ left: pct(avg) }} title="average" />}
+        {best != null && <i className="meter-mark best" style={{ left: pct(best) }} title="record" />}
+      </div>
+      <div className="meter-legend"><span>You <b>{you}</b></span>{avg != null && <span>avg {Math.round(avg)}</span>}<span>max {max}</span></div>
+    </div>
+  );
 }

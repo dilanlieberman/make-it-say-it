@@ -19,11 +19,15 @@ type Api = {
 };
 export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
 // Fields C is adding to shared types; read defensively
-export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string; degraded?: boolean };
+export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string; degraded?: boolean; stats?: ClueStats };
+// Motivation stats from the backend (all optional until it lands). percentile = % of plays you beat.
+export type ClueStats = { percentile?: number; targetAvg?: number; targetBest?: number; targetPlays?: number; yourBestOnTarget?: number; personalBest?: number; maxPossible?: number };
+export type MatchReport = { matchPercentile?: number; avgMatch?: number; yourPrevBest?: number; yourLast5Avg?: number; newPersonalBest?: boolean;
+  perTarget?: { word: string; yourScore: number; avg?: number; best?: number; percentile?: number }[] };
 export type RowExtra = { cardUrl?: string; rating?: number; ratingTier?: string; tier?: string };
 // Trophy-style rating from session E's migration; optional until it lands
 // ratingTier = display name ('Bronze'…'Diamond'); tier is the older lowercase field, kept as a fallback
-export type RatingExtra = { ratingBefore?: number; ratingAfter?: number; ratingTier?: string; tier?: string; vs?: 'human' | 'bot' };
+export type RatingExtra = { ratingBefore?: number; ratingAfter?: number; ratingTier?: string; tier?: string; vs?: 'human' | 'bot'; report?: MatchReport };
 
 const apiMods = import.meta.glob('../lib/api.ts', { eager: true }) as Record<string, Partial<Api>>;
 const mascotMods = import.meta.glob('../mascot/Mascot.tsx', { eager: true }) as Record<string, { Mascot?: ComponentType<MascotProps> }>;

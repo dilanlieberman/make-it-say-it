@@ -329,3 +329,43 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .sp-big .sp-title { font-size: 1.8vw; }
 .sp-big .sp-row { font-size: 1.05vw; min-height: 0; padding: .6vh .6vw; }
 .sp-big .sp-row b { width: 8vw; }
+
+/* Motivation: reward chips, meter, ghost, nudge */
+.banner-chips span { animation: chip-in .35s cubic-bezier(.2,1.6,.4,1) both !important; }
+@keyframes chip-in { from { transform: scale(.4) translateY(6px); opacity: 0; } }
+.meter { margin-top: 8px; animation: fadein .3s both; }
+.meter-bar { position: relative; height: 12px; background: rgba(0,0,0,.25); border-radius: 6px; overflow: visible; }
+.meter-fill { height: 100%; border-radius: 6px; background: #06130d; animation: grow .8s cubic-bezier(.2,1,.3,1) both; transform-origin: left; }
+@keyframes grow { from { transform: scaleX(0); } }
+.meter-mark { position: absolute; top: -4px; width: 3px; height: 20px; border-radius: 2px; transform: translateX(-50%); }
+.meter-mark.avg { background: #fff; opacity: .8; }
+.meter-mark.best { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
+.meter-legend { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-top: 3px; }
+.ghost { display: flex; justify-content: center; gap: 12px; font-size: 12px; color: var(--muted); margin-top: -8px; animation: fadein .3s; }
+.ghost b { color: var(--text); }
+.nudge { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--text); opacity: .85; }
+
+/* End-of-match report card */
+.report { gap: 10px; }
+.rp-head { display: flex; align-items: center; gap: 10px; }
+.rp-headline { font-family: var(--game); font-size: 24px; line-height: 1.1; }
+.rp-headline b { color: var(--green); font-weight: 400; }
+.rp-score { display: flex; flex-direction: column; align-items: center; }
+.rp-score .big-score { font-size: 72px; }
+.rp-pb { font-family: var(--game); font-size: 22px; color: #3a2600; background: linear-gradient(#ffe07a, var(--gold)); border: 3px solid #000; border-radius: 999px; padding: 2px 14px; box-shadow: 0 3px 0 #000; animation: slam .5s .3s cubic-bezier(.2,1.8,.4,1) both, breathe 1.2s 1s ease-in-out infinite; }
+.rp-table { display: flex; flex-direction: column; gap: 4px; }
+.rp-row { display: grid; grid-template-columns: 1fr 56px 56px 56px; align-items: center; gap: 4px; background: #1a1a1a; border: 2px solid #000; border-radius: 10px; padding: 6px 10px; font-size: 15px; position: relative; animation: reward .35s both; }
+.rp-row > span:not(.rp-word):not(.rp-pct) { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.rp-th { background: none; border: 0; padding: 0 10px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; animation: none; }
+.rp-th > span { font-weight: 600 !important; }
+.rp-word { font-family: var(--game); font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-row .g { color: var(--green); }
+.rp-pct { position: absolute; right: -4px; top: -9px; font-size: 10px; font-weight: 800; background: var(--gold); color: #3a2600; border: 2px solid #000; border-radius: 999px; padding: 0 6px; }
+.rp-you { display: flex; flex-direction: column; gap: 3px; font-size: 14px; text-align: center; }
+.rp-you b { font-family: var(--game); font-weight: 400; font-size: 16px; }
+.rp-you .up { color: var(--green); font-weight: 800; }
+.rp-you .down { color: var(--red); font-weight: 800; }
+.rp-again { width: 100%; min-height: 58px; font-size: 26px !important; }
+.report .rating-delta .rd-change { font-size: 44px; }
+.report .ghost { display: flex; align-items: center; justify-content: center; }
+.rp-th > span:first-child { text-align: left !important; }
