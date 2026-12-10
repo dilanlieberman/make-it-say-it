@@ -4,6 +4,7 @@ import { loadStats } from './stats';
 import { useMe, usePresence } from './session';
 import { QR } from './QR';
 import { AuthSheet, useAuth } from './auth';
+import { SupabasePanel } from './SupabasePanel';
 import { api, type RowExtra } from './deps';
 import type { LeaderboardRow } from '../types';
 
@@ -17,7 +18,7 @@ const RULES = [
 
 // Mascot grows to use spare screen height (small phones ~90px, tall phones ~190px)
 function useMascotSize() {
-  const calc = () => Math.round(Math.max(76, Math.min(180, window.innerHeight * 0.165)));
+  const calc = () => Math.round(Math.max(76, Math.min(180, window.innerHeight * 0.145)));
   const [size, setSize] = useState(calc);
   useEffect(() => {
     const on = () => setSize(calc());
@@ -35,6 +36,7 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
   const name = me?.name || localStorage.getItem('missName');
   const auth = useAuth();
   const [sheet, setSheet] = useState(false);
+  const [stack, setStack] = useState(false);
   const [leader, setLeader] = useState<(LeaderboardRow & RowExtra) | null>(null);
 
   // The player to beat: current #1 on the board
@@ -46,6 +48,7 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
   return (
     <div className="home3">
       {sheet && <AuthSheet auth={auth} onClose={() => setSheet(false)} />}
+      {stack && <div className="sheet-backdrop" onClick={() => setStack(false)}><div className="sheet" onClick={(e) => e.stopPropagation()}><SupabasePanel /><button className="primary sheet-btn" onClick={() => setStack(false)}>Back to the game</button></div></div>}
       <div className="h3-bars">
         <div className="stat"><span className="stat-ico">🏆</span><b>{(stats.rating ?? stats.total).toLocaleString()}</b></div>
         <div className="stat"><span className="stat-ico">⚡</span><b>{stats.best}</b><small>best</small></div>
@@ -96,6 +99,7 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
         {onRoom && <button className="h3-room" onClick={onRoom}>🏠 Host a room</button>}
         <div className="h3-qr" title="Friends scan to play"><QR size={46} /></div>
       </div>
+      <button className="h3-stack" onClick={() => setStack(true)}>⚡ Built on Supabase · <span>●</span> Postgres · Auth · Storage · Edge · Vector · Realtime</button>
     </div>
   );
 }

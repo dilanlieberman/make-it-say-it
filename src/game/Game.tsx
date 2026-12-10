@@ -6,6 +6,7 @@ import { ResultCard } from './ResultCard';
 import { setMyName, useMe } from './session';
 import { recordMatch, recordRank, recordRating } from './stats';
 import { SITE_URL } from './site';
+import { recordTelemetry } from './telemetry';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
@@ -122,7 +123,10 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setMascot('thinking');
     setLine(undefined);
     try {
+      const t0 = performance.now();
       const res = await api.ask({ targetId: targets[round].id, clue: c, attempt: attempts.length + 1, matchId });
+      // Live proof for the Supabase panel: Edge Function round trip + vector rarity
+      recordTelemetry({ askMs: Math.round(performance.now() - t0), rarity: res.rarity, similar: (res as AskExtra).similar?.length });
       if (roundOver.current) return; // timer ran out mid-request
       if ((res as AskExtra).degraded) {
         // Model overloaded: not the player's fault, so the attempt doesn't count

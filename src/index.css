@@ -311,3 +311,21 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .sheet-btn { min-height: 52px; }
 .sheet-guest { align-self: center; font-size: 15px; padding: 6px; }
 @keyframes sheet-up { from { transform: translateY(100%); } }
+
+/* Built on Supabase */
+.h3-stack { background: none; border: 0; color: var(--muted); font-size: 11px; padding: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h3-stack span { color: var(--green); }
+.sp { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.sp-title { font-family: var(--game); font-size: 24px; }
+.sp-title span { color: var(--green); }
+.sp-row { display: flex; align-items: center; gap: 8px; background: #1d1d1d; border: 2px solid #000; border-radius: 10px; padding: 7px 10px; font-size: 14px; min-height: 40px; }
+.sp-row b { width: 118px; flex-shrink: 0; white-space: nowrap; }
+.sp-val { color: #cfcfcf; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-dot { width: 10px; height: 10px; border-radius: 50%; background: #555; flex-shrink: 0; }
+.sp-dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1s infinite alternate; }
+.sp-card { display: inline-flex; align-items: center; gap: 6px; }
+.sp-card img { width: 22px; height: 28px; object-fit: cover; border-radius: 3px; }
+.sp-big { margin-top: 2vh; width: 30vw; }
+.sp-big .sp-title { font-size: 1.8vw; }
+.sp-big .sp-row { font-size: 1.05vw; min-height: 0; padding: .6vh .6vw; }
+.sp-big .sp-row b { width: 8vw; }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './deps';
 import { rarityInfo } from './Rarity';
 import { SITE_HOST, SITE_URL } from './site';
+import { recordTelemetry } from './telemetry';
 import type { BestClue } from './Game';
 
 // Draws a 1080x1350 share card on a canvas → PNG → Supabase Storage (misi-cards/{uid}/{matchId}.png)
@@ -66,6 +67,7 @@ export function ResultCard({ matchId, name, total, best }: { matchId: string; na
       setUrl(URL.createObjectURL(b)); // local preview right away
       try {
         const publicUrl = await api.uploadCard?.(matchId, b);
+        if (publicUrl) recordTelemetry({ cardUrl: publicUrl });
         if (alive && publicUrl) setUrl(publicUrl);
       } catch { /* keep local preview */ }
       if (alive) setUploading(false);
