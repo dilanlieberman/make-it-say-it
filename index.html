@@ -19,9 +19,26 @@
     <meta name="twitter:description" content="Make the AI say the word without saying it. Vague clues fail: it fights back. The rarer your fact, the bigger your score." />
     <meta name="twitter:image" content="https://make-it-say-it-tau.vercel.app/og.png" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
+    <!-- Open connections early: the API, and the font CSS + files -->
+    <link rel="preconnect" href="https://torwbquvmsgkwazvvxhs.supabase.co" crossorigin />
+    <link rel="dns-prefetch" href="https://torwbquvmsgkwazvvxhs.supabase.co" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
+    <!-- Font loaded here (not via CSS @import, which blocks until the app CSS arrives) -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" />
+    <!-- Instant dark splash so the screen is never blank while the JS loads; React replaces #root -->
+    <style>
+      html, body { margin: 0; background: #0f0f0f; }
+      .boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #fff; font: 400 clamp(30px, 10vw, 44px)/1 'Lilita One', system-ui, -apple-system, sans-serif; }
+      .boot b { font-weight: 400; color: #3ecf8e; }
+      .boot img { width: 72px; height: 72px; animation: boot-bob 1.2s ease-in-out infinite; filter: drop-shadow(0 0 18px rgba(62, 207, 142, .55)); }
+      @keyframes boot-bob { 50% { transform: translateY(-8px) rotate(4deg); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot"><img src="/favicon.svg" alt="" /><div>Make It <b>Say It</b></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
