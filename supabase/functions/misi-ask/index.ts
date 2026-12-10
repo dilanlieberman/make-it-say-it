@@ -148,6 +148,20 @@ const SAME_SYSTEM = `Do any CANDIDATES name exactly the same thing as TARGET (sp
 JSON only: {"same":[0-based indexes]}`;
 
 // Which candidates are the target, by meaning (e.g. "Ulan Bator" = Ulaanbaatar). Accept list is the fast path.
+// Cheap gate for the meaning check: only ask the model when the answer could be a variant of the target
+// (shared start, containment, or similar letter pairs), e.g. "Ulan Bator"/Ulaanbaatar, "Boadicea"/Boudica.
+function couldBeVariant(target: Target, answer: string): boolean {
+  const a = squash(answer);
+  return [target.word, ...target.accept].map(squash).some((t) => {
+    if (!a || !t) return false;
+    if (a.includes(t) || t.includes(a) || a.slice(0, 3) === t.slice(0, 3)) return true;
+    const pairs = (x: string) => new Set(Array.from({ length: x.length - 1 }, (_, i) => x.slice(i, i + 2)));
+    const pa = pairs(a), pt = pairs(t);
+    const shared = [...pa].filter((x) => pt.has(x)).length;
+    return (2 * shared) / (pa.size + pt.size || 1) >= 0.4;
+  });
+}
+
 async function targetIndexes(target: Target, cands: string[], firstDecides = false): Promise<Set<number>> {
   const fast = new Set(cands.map((c, i) => (isTargetFast(target, c) ? i : -1)).filter((i) => i >= 0));
   // Speed: the meaning check (a 2nd, sequential call) only runs when the answer it would say could be a hit:
@@ -157,6 +171,7 @@ async function targetIndexes(target: Target, cands: string[], firstDecides = fal
     const first = await targetIndexes(target, [cands[0]]);
     return first.has(0) ? new Set([0]) : fast;
   }
+  if (!couldBeVariant(target, cands[0])) return fast; // clearly a different thing: skip the ~0.7 s call
   try {
     const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 20, 'same');
     const same = parseJson<{ same?: unknown }>(raw)?.same;
@@ -315,12 +330,22 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     answer, hit, truthful, rarity, score, attempt_no: attemptNo,
     embedding: embedding ? JSON.stringify(embedding) : null,
   }).then(({ error }) => { if (error) console.error('attempt insert failed', error); });
-  await write;
+  // Stats vs everyone (and you) on this target, computed before this attempt is stored; runs alongside the write.
+  const statsP = db.rpc('misi_clue_stats', { p_target_id: target.id, p_player: pid, p_score: score })
+    .then(({ data, error }) => { if (error) throw error; return data as Record<string, number>; })
+    .catch((e) => { console.error('clue stats failed', e); return null; });
+  const [, st] = await Promise.all([write, statsP]);
+  const stats = st && {
+    ...st,
+    personalBest: score > 0 && score > (st.yourBestOnTarget ?? 0),
+    // Best achievable on this target at this attempt: unique clue, 1 word, truthful.
+    maxPossible: scoreClue({ rarity: SCORING.rarity.unique, attempt: attemptNo, wordCount: 1, truthful: true, tier: target.tier }),
+  };
 
   ms.total = Date.now() - t0;
   console.log(JSON.stringify({ timing: ms, model: MODEL }));
   const result: AskResult = { answer, hit, truthful, rarity, score, mascotState: hit ? 'exploding' : 'dodging', similar };
-  return json({ ...(truthful ? result : { ...result, reason }), timing: ms });
+  return json({ ...(truthful ? result : { ...result, reason }), ...(stats ? { stats } : {}), timing: ms });
 }
 
 // Claim a unique username for this player. Returns 409 if someone else has it.
@@ -381,7 +406,14 @@ async function finish(req: Request, body: { matchId: string; playerId?: string; 
   const myRating = rt?.rating_after ?? (await db.from('misi_players').select('rating').eq('id', pid).single()).data?.rating ?? 0;
   const { count } = await db.from('misi_leaderboard').select('name', { count: 'exact', head: true }).gt('rating', myRating);
   const rank = 1 + (count ?? 0);
-  return json({ total, rank, ratingBefore: rt?.rating_before, ratingAfter: rt?.rating_after, ratingTier: rt?.rating_tier });
+  // Match report vs all real finished matches and vs your own history.
+  const { data: rep, error: repErr } = await db.rpc('misi_match_report', { p_match: body.matchId });
+  if (repErr) console.error('match report failed', repErr);
+  const report = rep && {
+    ...rep,
+    perTarget: (rep.perTarget ?? []).map((t: { targetId: string }) => ({ word: TARGETS.find((x) => x.id === t.targetId)?.word ?? t.targetId, ...t })),
+  };
+  return json({ total, rank, ratingBefore: rt?.rating_before, ratingAfter: rt?.rating_after, ratingTier: rt?.rating_tier, ...(report ? { report } : {}) });
 }
 
 Deno.serve(async (req) => {
