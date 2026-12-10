@@ -25,6 +25,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   const [clue, setClue] = useState('');
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [busy, setBusy] = useState(false);
+  const [clockOn, setClockOn] = useState(false); // round 1 clock waits for the first keystroke
   const [mascot, setMascot] = useState<MascotState>('idle');
   const [line, setLine] = useState<string | undefined>();
   const [total, setTotal] = useState(0);
@@ -56,6 +57,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     const order = { bronze: 0, silver: 1, gold: 2, diamond: 3 } as const;
     setTargets([...m.targets].sort((a, b) => order[a.tier] - order[b.tier]).slice(0, ROUNDS));
     setRound(0);
+    setClockOn(false);
     roundRef.current = 0;
     setTotal(0);
     setRoundResults([]);
@@ -81,11 +83,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
 
   // Countdown; on zero the round is lost
   useEffect(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || !clockOn || busy) return; // paused while the mascot thinks
     if (timeLeft <= 0) { endRound(0); return; }
     const t = setTimeout(() => setTimeLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
-  }, [phase, timeLeft]);
+  }, [phase, timeLeft, clockOn, busy]);
 
   function endRound(points: number) {
     if (roundOver.current) return;
@@ -102,6 +104,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       if (next >= ROUNDS) { setPhase('done'); return; }
       roundRef.current = next;
       setRound(next);
+      setClockOn(true); // later rounds start instantly
       beginRound();
       setPhase('playing');
       // Round splash: "Round 2 · Silver"
@@ -127,7 +130,12 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       setMascot('talking');
       setLine(res.answer);
       setClue('');
-      if (res.hit) {
+      if (res.hit && !res.truthful) {
+        // Landed the word, but the clue was false: no explosion, explain the 0
+        setTimeout(() => setMascot('smug'), 500);
+        setBanner({ kind: 'timeout', title: 'Landed, but…', chips: [(res as AskExtra).reason || 'That fact isn’t true: 0 pts'] });
+        endRound(1);
+      } else if (res.hit) {
         setTimeout(() => setMascot('exploding'), 500);
         setTotal((t) => t + res.score);
         setPop(res.score);
@@ -144,8 +152,13 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         endRound(res.score || 1);
       } else {
         setTimeout(() => { if (!roundOver.current) setMascot(res.mascotState === 'exploding' ? 'dodging' : res.mascotState); }, 700);
-        if (!res.truthful) setTimeout(() => setLine(`${res.answer} (that clue isn't true!)`), 700);
-        setHint(!res.truthful
+        if (!res.truthful && !(res as AskExtra).cheat) setTimeout(() => setLine(`${res.answer} (that clue isn't true!)`), 700);
+        const extra = res as AskExtra;
+        setHint(extra.cheat
+          ? '🚫 You can’t use the word itself! Describe it instead.'
+          : extra.reason
+            ? `✗ ${extra.reason}`
+            : !res.truthful
           ? '✗ That clue isn’t true, so it scores 0. Keep it factual.'
           : res.mascotState === 'dodging'
             ? '😏 Too vague: it picked another answer. Be more specific.'
@@ -205,7 +218,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       </div>
 
       {round === 0 && attempts.length === 0 && mascot === 'idle' && (
-        <p className="howto">Give a clue. The mascot answers in <b>one word</b>. Vague clue? It dodges. Get it to say the word.</p>
+        <p className="howto">Give a clue <b>without saying the word</b>. The mascot answers in <b>one word</b>. Vague clue? It dodges. The clock starts when you type.</p>
       )}
 
       {hint && phase === 'playing' && <div className="hint" key={attempts.length}>{hint}</div>}
@@ -223,7 +236,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         <input
           ref={inputRef}
           value={clue}
-          onChange={(e) => setClue(e.target.value)}
+          onChange={(e) => { setClue(e.target.value); if (!clockOn) setClockOn(true); }}
           placeholder="Type a clue…"
           maxLength={120}
           disabled={phase !== 'playing'}
@@ -245,6 +258,7 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
   const [name, setName] = useState(me?.name || localStorage.getItem(NAME_KEY) || '');
   const [saved, setSaved] = useState<{ total: number; rank: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [lbKey, setLbKey] = useState(0);
   const won = results.filter((r) => r > 0).length;
 
@@ -255,7 +269,11 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
     setSaving(true);
     localStorage.setItem(NAME_KEY, n);
     try {
-      await api.claimName?.(n).catch(() => {}); // Auth: name saved on the anon user
+      try {
+        await api.claimName?.(n); // Auth: name saved on the anon user
+      } catch (err) {
+        if (err instanceof Error && /taken/i.test(err.message)) { setNameError('That name is taken. Try another.'); return; }
+      }
       setMyName(n);
       const r = await api.finishMatch(matchId, n);
       setSaved({ total: r.total || total, rank: r.rank });
@@ -281,10 +299,13 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
       <div className="muted">{won}/{results.length} words landed</div>
 
       {!saved ? (
-        <form className="clue-form" onSubmit={save}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Claim your name" maxLength={20} autoFocus />
-          <button disabled={!name.trim() || saving}>{saving ? '…' : 'Claim'}</button>
-        </form>
+        <>
+          <form className="clue-form" onSubmit={save}>
+            <input value={name} onChange={(e) => { setName(e.target.value); setNameError(null); }} placeholder="Claim your name" maxLength={20} autoFocus />
+            <button disabled={!name.trim() || saving}>{saving ? '…' : 'Claim'}</button>
+          </form>
+          {nameError && <div className="hint">{nameError}</div>}
+        </>
       ) : (
         <>
           <div className="rank">You're <b>#{saved.rank}</b></div>
