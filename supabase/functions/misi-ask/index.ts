@@ -55,31 +55,55 @@ function anthropicHeaders(): Record<string, string> {
 }
 
 
-// Sonnet/Opus 5.5 think by default (eats max_tokens): 'between_tools' turns that off. Haiku rejects the param.
-const THINKING = /sonnet|opus/.test(MODEL) ? { thinking: { type: 'between_tools' } } : { thinking: { type: 'disabled' } };
+// Sonnet/Opus 5.5 think by default (eats max_tokens): 'between_tools' turns that off. Haiku needs 'disabled'.
+const thinkingFor = (model: string) => (/sonnet|opus/.test(model) ? { thinking: { type: 'between_tools' } } : { thinking: { type: 'disabled' } });
+const BACKUP_MODEL = 'claude-sonnet-5-5';
+const AI_BUDGET_MS = 7000; // stay well inside the client's 12 s timeout
 
-// One retry on transient failures (429 / 5xx / network / empty reply): they are intermittent and usually clear at once.
-async function claude(system: string, user: string, maxTokens: number): Promise<string> {
-  try {
-    return await claudeOnce(system, user, maxTokens);
-  } catch (e) {
-    if ((e as { permanent?: boolean }).permanent) throw e;
-    console.error('claude retry after:', String((e as Error).message).slice(0, 120));
-    return await claudeOnce(system, user, maxTokens);
-  }
+// Record an AI failure in misi_errors (never throws).
+async function logError(kind: string, e: unknown, model: string, recovered: boolean) {
+  const err = e as { status?: number; message?: string };
+  console.error('ai error', kind, model, err.status ?? '', String(err.message ?? e).slice(0, 300));
+  await db.from('misi_errors').insert({ kind, status: err.status ?? null, model, message: String(err.message ?? e).slice(0, 500), recovered })
+    .then(() => {}, () => {});
 }
 
-async function claudeOnce(system: string, user: string, maxTokens: number): Promise<string> {
+// Transient failures (429 / 5xx / 529 overloaded / network / empty reply): retry the main model once after 250 ms,
+// then try the backup model once if there is still time. Every failure is logged.
+async function claude(system: string, user: string, maxTokens: number, kind = 'ai'): Promise<string> {
+  const t0 = Date.now();
+  const tries: [string, number][] = [[MODEL, 0], [MODEL, 250], [BACKUP_MODEL, 0]];
+  let last: unknown;
+  for (let i = 0; i < tries.length; i++) {
+    const [model, wait] = tries[i];
+    if (i > 0 && Date.now() - t0 + wait > AI_BUDGET_MS) break;
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      const out = await claudeOnce(system, user, maxTokens, model);
+      return out;
+    } catch (e) {
+      last = e;
+      // Logged as recovered=true; a 'final' row follows if every try fails.
+      if (i < tries.length - 1) logError(kind, e, model, true).catch(() => {});
+      // Non-transient error (e.g. 400/404): retrying the same model won't help; jump to the backup model.
+      if ((e as { permanent?: boolean }).permanent && tries[i + 1]?.[0] === model) i++;
+    }
+  }
+  await logError(kind, last, 'final', false);
+  throw last;
+}
+
+async function claudeOnce(system: string, user: string, maxTokens: number, model: string): Promise<string> {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: anthropicHeaders(),
     // Sonnet 5.5 thinks by default and the thinking eats a small max_tokens; 'between_tools' = answer directly.
-    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, ...THINKING, system, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, ...thinkingFor(model), system, messages: [{ role: 'user', content: user }] }),
   });
   if (!r.ok) {
     const body = await r.text();
     console.error('anthropic error', r.status, body.slice(0, 500));
-    const err = new Error(`anthropic ${r.status}: ${body.slice(0, 200)}`);
+    const err = Object.assign(new Error(`anthropic ${r.status}: ${body.slice(0, 200)}`), { status: r.status });
     // 4xx other than 429 won't fix itself on retry.
     if (r.status >= 400 && r.status < 500 && r.status !== 429) Object.assign(err, { permanent: true });
     throw err;
@@ -104,7 +128,7 @@ function parseJson<T>(raw: string): T | null {
 
 async function candidatesFor(clue: string, level: MascotLevel, retry = true): Promise<string[]> {
   // The rank's mascot level shapes which answers come first (friendly = everyday word first).
-  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, `Clue: ${clue}`, 60);
+  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, `Clue: ${clue}`, 60, 'candidates');
   const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
   // Valid JSON with no candidates = clue too vague to answer: a normal miss, not an outage.
   if (Array.isArray(list) && list.length === 0) return [];
@@ -134,7 +158,7 @@ async function targetIndexes(target: Target, cands: string[], firstDecides = fal
     return first.has(0) ? new Set([0]) : fast;
   }
   try {
-    const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 20);
+    const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 20, 'same');
     const same = parseJson<{ same?: unknown }>(raw)?.same;
     return new Set((Array.isArray(same) ? same : []).filter((i): i is number => Number.isInteger(i) && i >= 0 && i < cands.length));
   } catch (e) {
@@ -160,7 +184,7 @@ const TRUTH_SYSTEM = `Fact-check a word-game clue about a target. false ONLY if 
 JSON only: {"truthful":true} or {"truthful":false,"reason":"short"}`;
 
 async function truthCheck(target: Target, clue: string): Promise<{ truthful: boolean; reason?: string }> {
-  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 50);
+  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 50, 'truth');
   const r = parseJson<{ truthful?: unknown; reason?: unknown }>(raw);
   if (!r || r.truthful !== false) return { truthful: true };
   return { truthful: false, reason: typeof r.reason === 'string' ? r.reason.slice(0, 160) : 'That clue is not true.' };
@@ -239,7 +263,8 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const levelP = db.from('misi_matches').select('mascot_level').eq('id', body.matchId).maybeSingle()
     .then(({ data }) => ((data?.mascot_level ?? 'tough') as MascotLevel)).catch(() => 'tough' as MascotLevel);
   const candsP = timed('model', levelP.then((level) => candidatesFor(clue, level)));
-  const truthP = timed('truth', truthCheck(target, clue));
+  // A failed truth check must not sink the answer: treat it as truthful.
+  const truthP = timed('truth', truthCheck(target, clue).catch(() => ({ truthful: true, reason: undefined as string | undefined })));
   const rarityP = timed('embed_rarity', embed(clue)
     .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
     .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; }));
@@ -275,6 +300,7 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   } catch (e) {
     // AI down: answer with a wrong word, score nothing, and don't use up the attempt.
     console.error('misi-ask AI fallback:', e);
+    await logError('ask', e, 'degraded', false);
     // No fake answer: '...' + degraded so the UI shows "try again" (attempt not counted).
     const r: AskResult = { answer: '...', hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'thinking' };
     // degraded = the AI failed; UI should say so and let the player retry.
