@@ -1,3 +1,4 @@
+import { SHOW_LIVE } from './game/Home';
 import { Game } from './game/Game';
 import { api } from './game/deps';
 import { Home } from './game/Home';
@@ -30,7 +31,7 @@ function HeaderStatus() {
   );
 }
 
-const initialView: View = roomCode ? 'room' : params.get('live') ? 'live' : params.get('board') ? 'board' : params.get('play') ? (rulesSeen() ? 'game' : 'rules') : 'home';
+const initialView: View = roomCode ? 'room' : params.get('live') ? (SHOW_LIVE ? 'live' : (rulesSeen() ? 'game' : 'rules')) : params.get('board') ? 'board' : params.get('play') ? (rulesSeen() ? 'game' : 'rules') : 'home';
 
 export default function App() {
   useEffect(() => {

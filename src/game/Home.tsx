@@ -1,3 +1,5 @@
+// Dilan 10 Dec: Live 1v1 hidden (lobby connection unreliable on phones); flip to true to bring it back
+export const SHOW_LIVE = false;
 import { useEffect, useState } from 'react';
 import { MascotView } from './MascotView';
 import { loadStats } from './stats';
@@ -93,7 +95,7 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
       </button>
 
       <div className="h3-foot">
-        <button className="h3-live" onClick={onLive}>⚔️ Live 1v1</button>
+        {SHOW_LIVE && <button className="h3-live" onClick={onLive}>⚔️ Live 1v1</button>}
         {onRoom && <button className="h3-room" onClick={onRoom}>🏠 Host a room</button>}
         <div className="h3-qr" title="Friends scan to play"><QR size={46} /></div>
       </div>

@@ -1,3 +1,4 @@
+import { SHOW_LIVE } from './Home';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MascotState, Target } from '../types';
 import { api, type AskExtra, type ClueStats, type RatingExtra } from './deps';
@@ -472,7 +473,7 @@ function MatchEnd({ matchId, total, results, roundScores, best, uniques, onAgain
         result && <ResultCard matchId={matchId} name={name.trim() || 'Player'} total={result.total} best={best} />
       )}
       {nameError && <div className="hint">{nameError}</div>}
-      <button className="ghost" onClick={onLive}>⚔️ Live 1v1</button>
+      {SHOW_LIVE && <button className="ghost" onClick={onLive}>⚔️ Live 1v1</button>}
 
       <Leaderboard key={lbKey} highlightRank={result?.rank} />
     </div>
