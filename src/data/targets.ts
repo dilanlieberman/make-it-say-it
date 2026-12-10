@@ -30,9 +30,9 @@ export const TARGETS: Target[] = [
   t('Beatles', 'bronze', 'music', ['the beatles']),
   t('Olympics', 'bronze', 'sport', ['olympic games', 'olympic']),
   t('Google', 'bronze', 'tech'),
-  t('Bitcoin', 'bronze', 'tech'),
-  t('Supabase', 'bronze', 'tech'),
-  t('Postgres', 'bronze', 'tech', ['postgresql']),
+  t('Dinosaur', 'bronze', 'nature', ['dinosaurs']),
+  t('Rainbow', 'bronze', 'nature', ['rainbows']),
+  t('Chocolate', 'bronze', 'food'),
 
     t('Tokyo', 'bronze', 'geography'),
   t('Elephant', 'bronze', 'nature', ['elephants']),
@@ -53,9 +53,9 @@ export const TARGETS: Target[] = [
   t('Octopus', 'silver', 'nature', ['octopuses', 'octopi']),
   t('Kimchi', 'silver', 'food'),
   t('Wimbledon', 'silver', 'sport'),
-  t('Linux', 'silver', 'tech'),
+  t('Supabase', 'silver', 'tech'),
   t('Picasso', 'silver', 'art', ['pablo picasso']),
-  t('Tchaikovsky', 'silver', 'music', ['tchaikovski', 'chaikovsky']),
+  t('Dracula', 'silver', 'pop culture', ['count dracula']),
   t('Nirvana', 'silver', 'music'),
   t('Gandalf', 'silver', 'pop culture'),
 
@@ -66,7 +66,7 @@ export const TARGETS: Target[] = [
   t('Flamingo', 'silver', 'nature', ['flamingos']),
   t('Paella', 'silver', 'food'),
   t('Maradona', 'silver', 'sport', ['diego maradona']),
-  t('Kahlo', 'silver', 'art', ['frida kahlo', 'frida']),
+  t('Sherlock', 'silver', 'pop culture', ['sherlock holmes']),
   t('JavaScript', 'silver', 'tech', ['javascript', 'js', 'ecmascript']),
 
   // ── gold ── (you've heard of it, but need a sharper fact)
