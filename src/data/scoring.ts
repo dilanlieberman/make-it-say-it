@@ -17,6 +17,13 @@ export const SCORING = {
     minBonus: 1.0, // placeholder, tune live: floor for long clues
     perExtraWord: 0.05, // placeholder, tune live: bonus lost per word over idealWords
   },
+  // points multiplier by the target's tier: harder words are worth more
+  tierMultiplier: {
+    bronze: 1, // placeholder, tune live
+    silver: 1.5, // placeholder, tune live
+    gold: 2, // placeholder, tune live
+    diamond: 3, // placeholder, tune live
+  } as Record<Tier, number>,
   truthFailScore: 0, // placeholder, tune live: false clue scores this
   roundSeconds: 30, // placeholder, tune live
   targetsPerMatch: 3, // placeholder, tune live
@@ -40,13 +47,15 @@ export function attemptMultiplier(attempt: number): number {
   return m[Math.min(Math.max(attempt, 1), m.length) - 1];
 }
 
-/** Points for one landed clue. attempt is 1-based. Untruthful = 0. */
+/** Points for one landed clue. attempt is 1-based. Untruthful = 0. tier omitted = x1. */
 export function scoreClue(input: {
   rarity: number;
   attempt: number;
   wordCount: number;
   truthful: boolean;
+  tier?: Tier;
 }): number {
   if (!input.truthful) return SCORING.truthFailScore;
-  return Math.round(input.rarity * attemptMultiplier(input.attempt) * precisionBonus(input.wordCount));
+  const tierMult = input.tier ? SCORING.tierMultiplier[input.tier] : 1;
+  return Math.round(input.rarity * attemptMultiplier(input.attempt) * precisionBonus(input.wordCount) * tierMult);
 }
