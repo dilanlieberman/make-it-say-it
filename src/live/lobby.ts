@@ -60,6 +60,8 @@ const HEARTBEAT_MS = 4000;   // while searching, re-broadcast my status this oft
 const FRESH_MS = 10000;      // only pair with queued players heard from within this window (placeholder, tune live)
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 let invitedAt = 0;
+let creating = false, joining = false; // in-flight guards: never start two matches for one pairing
+let failStreak = 0; // consecutive pairing failures -> back off before re-queueing
 let challengeUntil = 0; // while my direct challenge is pending, don't auto-pair
 const CHALLENGE_MS = 15000; // a challenge waits this long for Accept (placeholder, tune live)
 let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -178,7 +180,16 @@ function declineChallenge() {
 // Pairing fell through: straight back into the queue (never a bot).
 function requeue() {
   if (state.phase !== 'pairing' && state.phase !== 'searching') return;
-  play();
+  // Back off 2 s, 4 s, ... (max 10 s) after repeated failures so a broken backend can't spin up matches.
+  failStreak += 1;
+  const wait = Math.min(10000, 2000 * (failStreak - 1));
+  if (!wait) { play(); return; }
+  clearTimers();
+  invitedTo = acceptedFrom = null;
+  meta.status = 'idle';
+  track();
+  set({ phase: 'searching', live: null });
+  startTimer = setTimeout(() => { if (state.phase === 'searching') play(); }, wait);
 }
 
 function opponentInfo(lid: string) {
@@ -188,6 +199,9 @@ function opponentInfo(lid: string) {
 
 // Creator: the invited player accepted -> start a real match, register it as live, tell them.
 async function create(opp: string) {
+  // One match creation at a time, and only while this pairing is still on (no orphan matches).
+  if (creating || state.phase !== 'pairing') return;
+  creating = true;
   try {
     const m = await startMatch(playerName());
     const { data: liveId, error } = await supabase!.rpc('misi_live_create', { p_me: await playerId(), p_match: m.matchId });
@@ -195,10 +209,13 @@ async function create(opp: string) {
     if (state.phase !== 'pairing') return; // gave up meanwhile
     clearTimers();
     send('start', { to: opp, liveId, targetIds: m.targets.map((t) => t.id) });
+    failStreak = 0;
     set({ phase: 'live', live: { liveId: liveId as string, matchId: m.matchId, targets: m.targets, role: 'a', opponent: opponentInfo(opp) } });
   } catch (e) {
-    console.warn('[live] create failed, bot instead', e);
+    console.warn('[live] create failed, back to searching', e);
     if (state.phase === 'pairing') requeue();
+  } finally {
+    creating = false;
   }
 }
 
@@ -207,6 +224,8 @@ const startWith = startMatch as (name: string, targetIds?: string[]) => Promise<
 
 // Joiner: creator says the live match exists -> start my own match with the SAME targets and attach it.
 async function join(opp: string, liveId: string, targetIds: string[]) {
+  if (joining || state.phase !== 'pairing') return;
+  joining = true;
   try {
     const m = await startWith(playerName(), targetIds);
     if (m.targets.map((t) => t.id).join() !== targetIds.join()) throw new Error('targets differ');
@@ -214,10 +233,13 @@ async function join(opp: string, liveId: string, targetIds: string[]) {
     if (error) throw error;
     if (state.phase !== 'pairing') return;
     clearTimers();
+    failStreak = 0;
     set({ phase: 'live', live: { liveId, matchId: m.matchId, targets: m.targets, role: 'b', opponent: opponentInfo(opp) } });
   } catch (e) {
-    console.warn('[live] join failed, bot instead', e);
+    console.warn('[live] join failed, back to searching', e);
     if (state.phase === 'pairing') requeue();
+  } finally {
+    joining = false;
   }
 }
 
