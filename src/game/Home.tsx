@@ -88,7 +88,7 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
 
       <button className="h3-cta" onClick={onBattle}>
         Beat the AI
-        <small>3 words · 30s each · win trophies</small>
+        <small>3 words · 45s each · win trophies</small>
       </button>
 
       <div className="h3-foot">

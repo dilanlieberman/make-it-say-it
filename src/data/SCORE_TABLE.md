@@ -2,7 +2,7 @@
 
 **Formula:** points = rarity × attempt multiplier × precision bonus × tier multiplier, rounded. False clue (truth check fails) = **0**. Miss or timeout = **0**.
 
-Rarity: unique 100, uncommon 60, common 10. Attempt multiplier: 1st ×3, 2nd ×2, 3rd+ ×1. Round 30s, 3 targets per match.
+Rarity: unique 100, uncommon 60, common 10. Attempt multiplier: 1st ×3, 2nd ×2, 3rd+ ×1. Round 45s, 3 targets per match.
 
 ## Precision bonus by clue length
 

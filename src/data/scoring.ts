@@ -25,7 +25,7 @@ export const SCORING = {
     diamond: 3, // placeholder, tune live
   } as Record<Tier, number>,
   truthFailScore: 0, // placeholder, tune live: false clue scores this
-  roundSeconds: 30, // placeholder, tune live
+  roundSeconds: 45, // Dilan 10 Dec: 45s (was 30), tune live
   targetsPerMatch: 3, // placeholder, tune live
   // SUPERSEDED by ranks.ts (rank decides the tier mix). Kept so old imports still compile.
   tierWeights: {

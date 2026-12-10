@@ -11,7 +11,7 @@ import { bandFor, describe } from '../data/feedback';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
-const ROUND_SECONDS = 30;
+const ROUND_SECONDS = 45; // Dilan 10 Dec: 45s rounds (matches SCORING.roundSeconds)
 const ROUNDS = 3;
 const NAME_KEY = 'missName';
 
