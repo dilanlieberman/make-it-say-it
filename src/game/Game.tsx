@@ -8,10 +8,11 @@ import { loadStats, recordMatch, recordRank, recordRating } from './stats';
 import { SITE_URL } from './site';
 import { recordTelemetry } from './telemetry';
 import { bandFor, describe } from '../data/feedback';
+import { SCORING } from '../data/scoring';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
-const ROUND_SECONDS = 45; // Dilan 10 Dec: 45s rounds (matches SCORING.roundSeconds)
+const ROUND_SECONDS = SCORING.roundSeconds; // single source of truth (src/data/scoring.ts)
 const ROUNDS = 3;
 const NAME_KEY = 'missName';
 
@@ -56,7 +57,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
   const extraHold = useRef(0); // longer pause when there are more reward chips to read // this round's actual points (endRound gets 1 for a 0-pt landed clue)
   const [loadError, setLoadError] = useState(false);
 
+  const starting = useRef(false); // re-entry guard: one startMatch per match (StrictMode, double taps, remounts)
+  const started = useRef(false);
   const start = useCallback(async () => {
+    if (starting.current) return;
+    starting.current = true;
     setPhase('loading');
     setLoadError(false);
     let m;
@@ -64,8 +69,10 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       m = await api.startMatch(localStorage.getItem(NAME_KEY) || 'Player');
     } catch {
       setLoadError(true); // shown as a retry button
+      starting.current = false;
       return;
     }
+    starting.current = false;
     setMatchId(m.matchId);
     // Easiest first: order the server's picks bronze → diamond
     const order = { bronze: 0, silver: 1, gold: 2, diamond: 3 } as const;
@@ -98,7 +105,8 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setTimeout(() => inputRef.current?.focus(), 50);
   }
 
-  useEffect(() => { start(); }, [start]);
+  // Exactly one match per mount; refs survive StrictMode's simulated remount, so this can't double-start
+  useEffect(() => { if (!started.current) { started.current = true; start(); } }, [start]);
 
   // Countdown; on zero the round is lost
   useEffect(() => {
@@ -214,7 +222,10 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
           const avgLine = stats?.targetAvg != null && stats.targetPlays ? ` · ${stats.targetPlays} players, avg ${Math.round(stats.targetAvg)} pts` : '';
           if (chip) setNudge(`${chip.emoji ?? ''} ${chip.text}${avgLine}`.trim());
         }
-        inputRef.current?.focus();
+        // Keep them firing: refocus and show what the next clue is worth
+        const nextN = attempts.length + 2;
+        setNudge((prev) => `👉 Try a sharper clue (×${nextN === 2 ? 2 : 1} left)${prev ? ' · ' + prev : ''}`);
+        setTimeout(() => inputRef.current?.focus(), 0);
       }
     } catch {
       setMascot('idle');
