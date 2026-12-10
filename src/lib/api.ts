@@ -131,29 +131,46 @@ const URL_create = (b: Blob) => globalThis.URL.createObjectURL(b);
 export const uploadCard = USE_MOCK ? mock_uploadCard : real_uploadCard;
 
 // ───────────── realtime: live leaderboard + clue feed ─────────────
-// Fires onChange whenever a match finishes (that's what moves the leaderboard).
-export function subscribeLeaderboard(onChange: () => void): () => void {
+// One shared channel per topic: joined on the first listener, removed when the last one leaves,
+// so several components can subscribe without two joins of the same topic fighting each other.
+type Listener = (payload: unknown) => void;
+const topics = new Map<string, { listeners: Set<Listener>; ch: ReturnType<NonNullable<typeof supabase>['channel']> }>();
+
+function listen(topic: string, event: string, fn: Listener): () => void {
   if (USE_MOCK || !supabase) return () => {};
-  // A DB trigger broadcasts on 'misi-leaderboard' whenever a match finishes (base tables are private now).
-  const ch = supabase
-    .channel('misi-leaderboard')
-    .on('broadcast', { event: 'changed' }, () => onChange())
-    .subscribe();
-  return () => { supabase!.removeChannel(ch); };
+  let t = topics.get(topic);
+  if (!t) {
+    const listeners = new Set<Listener>();
+    const ch = supabase.channel(topic)
+      .on('broadcast', { event }, ({ payload }) => listeners.forEach((l) => { try { l(payload); } catch (e) { console.error(e); } }))
+      .subscribe();
+    t = { listeners, ch };
+    topics.set(topic, t);
+  }
+  t.listeners.add(fn);
+  return () => {
+    const cur = topics.get(topic);
+    if (!cur) return;
+    cur.listeners.delete(fn);
+    if (cur.listeners.size === 0) {
+      topics.delete(topic);
+      supabase!.removeChannel(cur.ch);
+    }
+  };
+}
+
+// Fires onChange whenever a match finishes (a DB trigger broadcasts on 'misi-leaderboard').
+export function subscribeLeaderboard(onChange: () => void): () => void {
+  return listen('misi-leaderboard', 'changed', () => onChange());
 }
 
 export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
 // Every landed clue, from a DB trigger broadcasting on topic 'misi-feed'. target = display word.
 export function subscribeFeed(onEvent: (e: FeedEvent) => void): () => void {
-  if (USE_MOCK || !supabase) return () => {};
-  const ch = supabase
-    .channel('misi-feed')
-    .on('broadcast', { event: 'clue' }, ({ payload }) => {
-      const p = payload as FeedEvent;
-      onEvent({ ...p, target: TARGETS.find((t) => t.id === p.target)?.word ?? p.target });
-    })
-    .subscribe();
-  return () => { supabase!.removeChannel(ch); };
+  return listen('misi-feed', 'clue', (payload) => {
+    const p = payload as FeedEvent;
+    onEvent({ ...p, target: TARGETS.find((t) => t.id === p.target)?.word ?? p.target });
+  });
 }
 
 export const signIn = USE_MOCK ? mock_signIn : real_signIn;
