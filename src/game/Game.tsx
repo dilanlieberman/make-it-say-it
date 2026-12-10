@@ -154,7 +154,11 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     if (!c || busy || phase !== 'playing') return;
     setBusy(true);
     setMascot('thinking');
-    setLine(undefined);
+    // Instant reaction on Enter (Dilan: "hit enter and then you get a reaction"):
+    // clear the box, echo the clue in the mascot's bubble and buzz while the answer is in flight
+    setLine(`“${c}”… 🤔`);
+    setClue('');
+    navigator.vibrate?.(15);
     try {
       const t0 = performance.now();
       const res = await api.ask({ targetId: targets[round].id, clue: c, attempt: attempts.length + 1, matchId });
@@ -165,6 +169,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         // Model overloaded: not the player's fault, so the attempt doesn't count
         setMascot('idle');
         setLine(undefined);
+        setClue(c); // give the clue back so they can resend it in one tap
         setHint('⚡ Mascot overloaded, try again. That one didn’t count.');
         return;
       }
@@ -234,6 +239,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     } catch {
       setMascot('idle');
       setLine('Signal lost, try again');
+      setClue(c); // give the clue back so they can resend it
     } finally {
       setBusy(false);
     }
