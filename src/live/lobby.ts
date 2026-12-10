@@ -14,7 +14,7 @@ import type { Target } from '../types';
 import { lobbyId, playerId, playerName } from './identity';
 
 const FALLBACK_MS = 2000;      // Dilan's rule: no human within ~2 s -> bot
-const START_TIMEOUT_MS = 3500; // joiner gave 'accept' but no 'start' arrived -> bot (placeholder, tune live)
+const START_TIMEOUT_MS = 8000; // joiner gave 'accept' but no 'start' arrived -> bot (covers host's cold start; placeholder, tune live)
 
 export type LobbyStatus = 'idle' | 'queue' | 'playing';
 export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number; at: number }

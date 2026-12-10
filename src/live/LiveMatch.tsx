@@ -13,6 +13,7 @@ import './live.css';
 
 const ROUND_SECONDS = SCORING.roundSeconds;
 const ROUNDS = SCORING.targetsPerMatch;
+const OPP_SILENT_MS = 5000; // no message from the opponent at all by then -> bot (placeholder, tune live)
 
 export function LiveMatch({ onExit }: { onExit?: () => void }) {
   const lobby = useLobby();
@@ -44,11 +45,26 @@ export function LiveMatch({ onExit }: { onExit?: () => void }) {
 // Bot fallback: a normal match against the mascot, same live UI, no human opponent.
 function BotGame({ onAgain, onExit }: { onAgain: () => void; onExit?: () => void }) {
   const [m, setM] = useState<{ matchId: string; targets: Target[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tryNo, setTryNo] = useState(0);
   useEffect(() => {
     let off = false;
-    startMatch(playerName()).then((r) => { if (!off) setM(r); });
+    setFailed(false);
+    // One automatic retry, then a visible retry button (never an endless spinner).
+    startMatch(playerName())
+      .catch(() => startMatch(playerName()))
+      .then((r) => { if (!off) setM(r); })
+      .catch(() => { if (!off) setFailed(true); });
     return () => { off = true; };
-  }, []);
+  }, [tryNo]);
+  if (failed) return (
+    <div className="screen center">
+      <Mascot state="sad" size={140} />
+      <p className="muted">Couldn't reach the mascot.</p>
+      <button className="primary" onClick={() => setTryNo((n) => n + 1)}>Try again</button>
+      {onExit && <button className="live-link" onClick={onExit}>Back</button>}
+    </div>
+  );
   if (!m) return <div className="screen center"><Mascot state="thinking" size={140} /><p className="muted">Mascot bot is warming up…</p></div>;
   return <LiveGame setup={null} matchId={m.matchId} targets={m.targets} onAgain={onAgain} onExit={onExit} />;
 }
@@ -66,7 +82,10 @@ function LiveGame(props: {
   const { setup, onAgain, onExit } = props;
   const matchId = setup?.matchId ?? props.matchId!;
   const targets = (setup?.targets ?? props.targets!).slice(0, ROUNDS);
-  const isBot = !setup;
+  // Bot mode: no human from the start, or the human never showed up on the match channel.
+  const [ghosted, setGhosted] = useState(false);
+  const isBot = !setup || ghosted;
+  const heard = useRef(false);
 
   const [round, setRound] = useState(0);
   const [timeLeft, setTimeLeft] = useState(ROUND_SECONDS);
@@ -121,6 +140,7 @@ function LiveGame(props: {
     c.on('broadcast', { event: 'progress' }, ({ payload }) => {
       const p = payload as Progress;
       if (p.lid === lobbyId) return;
+      heard.current = true;
       setOppGone(false);
       setOpp((prev) => {
         if (p.landed && !(prev?.landed && prev.round === p.round)) { setOppFlash(true); setTimeout(() => setOppFlash(false), 1500); }
@@ -139,6 +159,13 @@ function LiveGame(props: {
       });
     return () => { chan.current = null; void supabase!.removeChannel(c); };
   }, [setup, advance, broadcast]);
+
+  // Opponent silent for OPP_SILENT_MS after the match starts -> play on vs the bot instead.
+  useEffect(() => {
+    if (!setup) return;
+    const t = setTimeout(() => { if (!heard.current) setGhosted(true); }, OPP_SILENT_MS);
+    return () => clearTimeout(t);
+  }, [setup]);
 
   // Round clock (wall time, so a background tab doesn't drift).
   useEffect(() => {
@@ -208,7 +235,7 @@ function LiveGame(props: {
         </div>
         <span className="live-vs-word">vs</span>
         <div className="live-side right">
-          <span className="live-name">{isBot ? 'Mascot bot' : setup.opponent.name}</span>
+          <span className="live-name">{isBot ? 'Mascot bot' : setup!.opponent.name}</span>
           <span className="live-score">{isBot ? '🤖' : opp?.total ?? 0}</span>
           {!isBot && (oppGone
             ? <span className="live-tag gone">left</span>
