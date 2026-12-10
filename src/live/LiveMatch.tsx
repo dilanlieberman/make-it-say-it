@@ -72,8 +72,23 @@ export function LiveMatch({ onExit, onSolo }: { onExit?: () => void; onSolo?: ()
       <p className="muted small">
         {!lobby.connected ? 'connecting…' : `${searching.length} other${searching.length === 1 ? '' : 's'} searching · ${others} other${others === 1 ? '' : 's'} online`}
       </p>
+      {lobby.challenge && (
+        <div className="live-challenge">
+          <b>{lobby.challenge.name}</b> (🏆 {lobby.challenge.rating}) challenges you!
+          <div className="live-challenge-btns">
+            <button className="primary" onClick={lobby.acceptChallenge}>Accept</button>
+            <button className="live-link" onClick={lobby.declineChallenge}>No thanks</button>
+          </div>
+        </div>
+      )}
+      {lobby.challenging && <p className="live-tag dim">Challenge sent to {lobby.challenging}…</p>}
       {searching.length > 0 && (
-        <ul className="live-members">{searching.map((p) => <li key={p.lid}>{p.name} <span className="muted small">{p.rating} 🏆</span></li>)}</ul>
+        <>
+          <p className="muted small">Tap someone to challenge them:</p>
+          <ul className="live-members">{searching.map((p) => (
+            <li key={p.lid}><button className="live-chip" onClick={() => lobby.challengePlayer(p.lid)}>{p.name} <span className="muted small">🏆 {p.rating}{p.tier ? ` · ${p.tier}` : ''}</span></button></li>
+          ))}</ul>
+        </>
       )}
       <p className="muted small">Live 1v1 is real people only. Send a friend the link, or host a room.</p>
       <button className="primary" onClick={solo}>Play the mascot instead</button>

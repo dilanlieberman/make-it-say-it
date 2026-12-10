@@ -9,7 +9,7 @@ import { startMatch, supabase } from '../lib/api';
 import { Mascot } from '../mascot/Mascot';
 import { SITE_URL } from '../game/site';
 import type { Target } from '../types';
-import { lobbyId, playerName } from './identity';
+import { lobbyId, myProfile, playerName } from './identity';
 import { LiveGame } from './LiveMatch';
 import './live.css';
 
@@ -17,7 +17,7 @@ const CODE_LEN = 4;
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O, easy to read out loud
 const newCode = () => Array.from({ length: CODE_LEN }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
 
-type Member = { lid: string; name: string; host: boolean; at: number };
+type Member = { lid: string; name: string; host: boolean; at: number; rating?: number; tier?: string };
 type Game = { id: string; matchId: string; targets: Target[] };
 
 // startMatch(name, targetIds): the backend gives every guest the host's targets.
@@ -63,7 +63,12 @@ export function HostRoom({ code: given, onExit }: { code?: string; onExit: () =>
         }
       })
       .subscribe((s) => {
-        if (s === 'SUBSCRIBED') { setConnected(true); void c.track(me); }
+        if (s === 'SUBSCRIBED') {
+          setConnected(true);
+          void c.track(me);
+          // Then again with my claimed name + trophies once known.
+          void myProfile().then((p) => { me.name = p.name; me.rating = p.rating; me.tier = p.tier; void c.track(me); });
+        }
         if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') setConnected(false);
       });
     return () => { chan.current = null; void supabase!.removeChannel(c); };
@@ -86,7 +91,9 @@ export function HostRoom({ code: given, onExit }: { code?: string; onExit: () =>
   }
 
   if (game) {
-    const names = Object.fromEntries(members.filter((m) => m.lid !== lobbyId).map((m) => [m.lid, m.name]));
+    const others = members.filter((m) => m.lid !== lobbyId);
+    const names = Object.fromEntries(others.map((m) => [m.lid, m.name]));
+    const subtitles = Object.fromEntries(others.filter((m) => m.rating != null).map((m) => [m.lid, `🏆 ${m.rating}`]));
     return (
       <LiveGame
         key={game.id}
@@ -94,6 +101,7 @@ export function HostRoom({ code: given, onExit }: { code?: string; onExit: () =>
         targets={game.targets}
         channel={`misi-room:${code}:${game.id}`}
         names={names}
+        subtitles={subtitles}
         mode="room"
         againLabel="Back to room"
         onAgain={() => setGame(null)}
@@ -112,7 +120,7 @@ export function HostRoom({ code: given, onExit }: { code?: string; onExit: () =>
 
       <ul className="live-members">
         {members.map((m) => (
-          <li key={m.lid}>{m.lid === lobbyId ? 'You' : m.name}{m.host && <span className="live-tag dim"> host</span>}</li>
+          <li key={m.lid}>{m.lid === lobbyId ? 'You' : m.name}{m.rating != null && <span className="muted small"> 🏆 {m.rating}</span>}{m.host && <span className="live-tag dim"> host</span>}</li>
         ))}
         {!connected && <li className="muted">connecting…</li>}
       </ul>

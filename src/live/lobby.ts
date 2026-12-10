@@ -34,9 +34,11 @@ export interface LobbyState {
   me: string;              // my lobbyId
   phase: Phase;
   live: LiveSetup | null;  // set when phase === 'live'
+  challenge: { lid: string; name: string; rating: number; tier?: string } | null; // someone challenged me
+  challenging: string | null; // name of the player I challenged (pending)
 }
 
-let state: LobbyState = { connected: false, online: 0, players: [], me: lobbyId, phase: supabase ? 'idle' : 'offline', live: null };
+let state: LobbyState = { connected: false, online: 0, players: [], me: lobbyId, phase: supabase ? 'idle' : 'offline', live: null, challenge: null, challenging: null };
 const listeners = new Set<() => void>();
 function set(patch: Partial<LobbyState>) {
   state = { ...state, ...patch };
@@ -58,6 +60,8 @@ const HEARTBEAT_MS = 4000;   // while searching, re-broadcast my status this oft
 const FRESH_MS = 10000;      // only pair with queued players heard from within this window (placeholder, tune live)
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 let invitedAt = 0;
+let challengeUntil = 0; // while my direct challenge is pending, don't auto-pair
+const CHALLENGE_MS = 15000; // a challenge waits this long for Accept (placeholder, tune live)
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let invitedTo: string | null = null;  // creator: who I invited
 let acceptedFrom: string | null = null; // joiner: whose invite I accepted
@@ -129,13 +133,46 @@ function partnerOf(me: string, players: LobbyPlayer[]): LobbyPlayer | null {
 }
 
 function tryPair() {
-  if (state.phase !== 'searching') return;
+  if (state.phase !== 'searching' || Date.now() < challengeUntil) return; // my challenge is pending
   const partner = partnerOf(lobbyId, pairable());
   if (!partner || lobbyId > partner.lid) return;
   if (invitedTo === partner.lid && Date.now() - invitedAt < REINVITE_MS) return;
   invitedTo = partner.lid;
   invitedAt = Date.now();
   send('invite', { to: partner.lid });
+}
+
+function acceptInvite(from: string) {
+  clearTimers();
+  acceptedFrom = from;
+  meta.status = 'playing'; // out of the queue so nobody else pairs with me
+  track();
+  set({ phase: 'pairing', challenge: null, challenging: null });
+  send('accept', { to: from });
+  startTimer = setTimeout(requeue, START_TIMEOUT_MS);
+}
+
+/** Tap a searching player: challenge them directly. They see "<me> challenges you! Accept". */
+function challengePlayer(lid: string) {
+  if (state.phase !== 'searching') return;
+  const target = state.players.find((p) => p.lid === lid);
+  invitedTo = lid;
+  invitedAt = Date.now();
+  challengeUntil = Date.now() + CHALLENGE_MS;
+  send('invite', { to: lid, challenge: true, name: meta.name, rating: meta.rating, tier: meta.tier });
+  set({ challenging: target?.name ?? 'them' });
+  setTimeout(() => { if (state.challenging && Date.now() >= challengeUntil) set({ challenging: null }); }, CHALLENGE_MS + 50);
+}
+function acceptChallenge() {
+  const c = state.challenge;
+  if (!c || state.phase !== 'searching') return;
+  acceptInvite(c.lid);
+}
+function declineChallenge() {
+  const c = state.challenge;
+  if (!c) return;
+  send('decline', { to: c.lid });
+  set({ challenge: null });
 }
 
 // Pairing fell through: straight back into the queue (never a bot).
@@ -204,20 +241,25 @@ function connect() {
     .on('broadcast', { event: 'invite' }, ({ payload }) => {
       if (payload.to !== lobbyId || state.phase !== 'searching') return;
       if (!pairable().some((p) => p.lid === payload.from)) return; // stale or other-world inviter
-      clearTimers();
-      acceptedFrom = payload.from;
-      meta.status = 'playing'; // out of the queue so nobody else pairs with me
-      track();
-      set({ phase: 'pairing' });
-      send('accept', { to: payload.from });
-      startTimer = setTimeout(requeue, START_TIMEOUT_MS);
+      // A direct challenge waits for my Accept; an automatic pairing invite is accepted at once.
+      if (payload.challenge) {
+        set({ challenge: { lid: payload.from, name: payload.name ?? 'Someone', rating: payload.rating ?? 1000, tier: payload.tier } });
+        return;
+      }
+      acceptInvite(payload.from);
+    })
+    .on('broadcast', { event: 'decline' }, ({ payload }) => {
+      if (payload.to !== lobbyId || invitedTo !== payload.from) return;
+      challengeUntil = 0;
+      invitedTo = null;
+      set({ challenging: null });
     })
     .on('broadcast', { event: 'accept' }, ({ payload }) => {
       if (payload.to !== lobbyId || state.phase !== 'searching' || invitedTo !== payload.from) return;
       clearTimers();
       meta.status = 'playing';
       track();
-      set({ phase: 'pairing' });
+      set({ phase: 'pairing', challenge: null, challenging: null });
       void create(payload.from);
     })
     .on('broadcast', { event: 'start' }, ({ payload }) => {
@@ -243,7 +285,8 @@ function play() {
   meta.status = 'queue';
   meta.since = Date.now();
   track();
-  set({ phase: 'searching', live: null });
+  challengeUntil = 0;
+  set({ phase: 'searching', live: null, challenge: null, challenging: null });
   // Every second while searching: retry pairing (re-invites), heartbeat my status every HEARTBEAT_MS.
   heartbeat = setInterval(() => {
     if (state.phase !== 'searching') return;
@@ -259,7 +302,8 @@ function leave() {
   invitedTo = acceptedFrom = null;
   meta.status = 'idle';
   track();
-  set({ phase: supabase ? 'idle' : 'offline', live: null });
+  challengeUntil = 0;
+  set({ phase: supabase ? 'idle' : 'offline', live: null, challenge: null, challenging: null });
 }
 
 function subscribe(l: () => void) {
@@ -272,7 +316,7 @@ const snapshot = () => state;
 /** Lobby hook: `online` count, players, current phase, and play()/leave(). */
 export function useLobby() {
   const s = useSyncExternalStore(subscribe, snapshot, snapshot);
-  return { ...s, play, leave };
+  return { ...s, play, leave, challengePlayer, acceptChallenge, declineChallenge };
 }
 
 // Dev-only handle for testing two tabs: window.__misiLobby.state() / .play()
