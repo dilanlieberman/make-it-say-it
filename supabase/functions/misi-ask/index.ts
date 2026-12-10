@@ -5,7 +5,8 @@ import { TARGETS } from '../_shared/targets.ts';
 import { SCORING, scoreClue } from '../_shared/scoring.ts';
 import type { AskResult, Target, Tier } from '../_shared/types.ts';
 
-const MODEL = 'claude-sonnet-5-5';
+// Haiku for speed (Dilan: the mascot must answer almost instantly). MISI_MODEL secret overrides.
+const MODEL = Deno.env.get('MISI_MODEL') ?? 'claude-haiku-5-5';
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -21,10 +22,15 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+// Read a JWT's role claim locally (no network). The project anon key has role 'anon'.
+function jwtRole(token: string): string | null {
+  try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role ?? null; } catch { return null; }
+}
+
 // Player id: the signed-in user if there is one, else the client's random id (anon sign-in may be off).
 async function playerId(req: Request, fallback?: string): Promise<string | null> {
   const token = req.headers.get('Authorization')?.replace('Bearer ', '');
-  if (token) {
+  if (token && jwtRole(token) === 'authenticated') {
     const { data } = await db.auth.getUser(token);
     if (data.user) return data.user.id;
   }
@@ -47,12 +53,15 @@ function anthropicHeaders(): Record<string, string> {
 const FALLBACK_WORDS = ['banana', 'jupiter', 'paris', 'caesar', 'oxygen', 'everest', 'mars', 'london', 'penguin', 'volcano'];
 const fallbackWord = () => FALLBACK_WORDS[Math.floor(Math.random() * FALLBACK_WORDS.length)];
 
+// Sonnet/Opus 5.5 think by default (eats max_tokens): 'between_tools' turns that off. Haiku rejects the param.
+const THINKING = /sonnet|opus/.test(MODEL) ? { thinking: { type: 'between_tools' } } : { thinking: { type: 'disabled' } };
+
 async function claude(system: string, user: string, maxTokens: number): Promise<string> {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: anthropicHeaders(),
     // Sonnet 5.5 thinks by default and the thinking eats a small max_tokens; 'between_tools' = answer directly.
-    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, thinking: { type: 'between_tools' }, system, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, ...THINKING, system, messages: [{ role: 'user', content: user }] }),
   });
   if (!r.ok) {
     const body = await r.text();
@@ -69,39 +78,39 @@ async function claude(system: string, user: string, maxTokens: number): Promise<
 }
 
 // The mascot never sees the target: it lists the answers the clue fits; the SERVER decides what it says.
-const CANDIDATES_SYSTEM = `You play a word game. Given a clue, list the distinct answers that genuinely fit EVERY part of the clue.
-- Each answer is ONE word or one proper name (e.g. "Burkina Faso").
-- Most likely answer first. At most 5.
-- If the clue identifies exactly one thing, list only that one.
-- Only real, correct answers. No near-misses.
-Reply with JSON only: {"candidates": ["...", "..."]}`;
+const CANDIDATES_SYSTEM = `Word game. List answers (one word or one proper name each) that satisfy EVERY detail of the clue. Drop any answer that fails even one detail. Most likely first, max 5. If only one thing fits, list only it.
+JSON only: {"candidates":["..."]}`;
 
 function parseJson<T>(raw: string): T | null {
   const m = raw.match(/\{[\s\S]*\}/);
   try { return m ? JSON.parse(m[0]) as T : null; } catch { return null; }
 }
 
-async function candidatesFor(clue: string): Promise<string[]> {
-  const raw = await claude(CANDIDATES_SYSTEM, `Clue: ${clue}`, 120);
+async function candidatesFor(clue: string, retry = true): Promise<string[]> {
+  const raw = await claude(CANDIDATES_SYSTEM, `Clue: ${clue}`, 60);
   const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
   const out = (Array.isArray(list) ? list : []).filter((c): c is string => typeof c === 'string' && c.trim() !== '')
     .map((c) => c.replace(/[."!?]/g, '').trim().slice(0, 60));
-  if (!out.length) throw new Error(`no candidates: ${raw.slice(0, 200)}`);
+  if (!out.length) {
+    if (retry) return candidatesFor(clue, false); // Haiku occasionally replies in prose
+    throw new Error(`no candidates: ${raw.slice(0, 200)}`);
+  }
   return out.slice(0, 5);
 }
 
 const squash = (s: string) => norm(s).replace(/ /g, '');
 const isTargetFast = (t: Target, a: string) => [t.word, ...t.accept].some((v) => squash(v) === squash(a));
 
-const SAME_SYSTEM = `You judge a word game. Which of the CANDIDATES name the same thing as the TARGET (alternate spelling, transliteration, nickname, or synonym for the exact same entity)? Related, broader or narrower things do NOT count.
-Reply with JSON only: {"same": [indexes of matching candidates, 0-based]}`;
+const SAME_SYSTEM = `Do any CANDIDATES name exactly the same thing as TARGET (spelling variant, transliteration, nickname)? Related/broader/narrower = no.
+JSON only: {"same":[0-based indexes]}`;
 
 // Which candidates are the target, by meaning (e.g. "Ulan Bator" = Ulaanbaatar). Accept list is the fast path.
 async function targetIndexes(target: Target, cands: string[]): Promise<Set<number>> {
   const fast = new Set(cands.map((c, i) => (isTargetFast(target, c) ? i : -1)).filter((i) => i >= 0));
-  if (fast.size) return fast;
+  // Speed: the meaning check (a 2nd, sequential call) only runs when a lone candidate could be a hit.
+  if (fast.size || cands.length !== 1) return fast;
   try {
-    const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 40);
+    const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nCANDIDATES: ${JSON.stringify(cands)}`, 20);
     const same = parseJson<{ same?: unknown }>(raw)?.same;
     return new Set((Array.isArray(same) ? same : []).filter((i): i is number => Number.isInteger(i) && i >= 0 && i < cands.length));
   } catch (e) {
@@ -119,11 +128,11 @@ function decide(cands: string[], targetIdx: Set<number>): { answer: string; hit:
   return { answer: cands[0], hit: true }; // every candidate is the target (spelling variants)
 }
 
-const TRUTH_SYSTEM = `You fact-check clues in a word game. Mark a clue false ONLY if it is clearly factually wrong about the target. If it is true, partly true, vague, subjective, or you are unsure, it counts as true.
-Reply with JSON only: {"truthful": true|false, "reason": "short reason, only when false"}`;
+const TRUTH_SYSTEM = `Fact-check a word-game clue about a target. false ONLY if clearly factually wrong; true if true, partly true, vague, or unsure.
+JSON only: {"truthful":true} or {"truthful":false,"reason":"short"}`;
 
 async function truthCheck(target: Target, clue: string): Promise<{ truthful: boolean; reason?: string }> {
-  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 80);
+  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 50);
   const r = parseJson<{ truthful?: unknown; reason?: unknown }>(raw);
   if (!r || r.truthful !== false) return { truthful: true };
   return { truthful: false, reason: typeof r.reason === 'string' ? r.reason.slice(0, 160) : 'That clue is not true.' };
@@ -180,21 +189,10 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
 }
 
 async function ask(req: Request, body: { targetId: string; clue: string; matchId: string; playerId?: string }) {
-  const pid = await playerId(req, body.playerId);
+  const t0 = Date.now();
   const clue = (body.clue ?? '').trim().slice(0, 200);
-  if (!pid || !clue || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
-
-  const { data: match } = await db.from('misi_matches').select('player_id, target_ids, finished').eq('id', body.matchId).single();
-  if (!match || match.player_id !== pid) return json({ error: 'not your match' }, 403);
-  if (match.finished) return json({ error: 'match finished' }, 409);
-  if (!match.target_ids.includes(body.targetId)) return json({ error: 'target not in match' }, 400);
   const target = TARGETS.find((t) => t.id === body.targetId);
-  if (!target) return json({ error: 'unknown target' }, 400);
-
-  // Attempt number is counted on the server; client's `attempt` is ignored.
-  const prior = await db.from('misi_attempts').select('hit').eq('match_id', body.matchId).eq('target_id', target.id);
-  if (prior.data?.some((a) => a.hit)) return json({ error: 'already solved' }, 409);
-  const attemptNo = (prior.data?.length ?? 0) + 1;
+  if (!clue || !target || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
 
   const clueNorm = norm(clue);
   // Core rule: make it say it WITHOUT saying it. Only the target word itself (ignoring spaces/punctuation) is cheating;
@@ -205,36 +203,68 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     const r: AskResult = { answer: 'Cheater', hit: false, truthful: false, rarity: 0, score: 0, mascotState: 'smug' };
     return json({ ...r, cheat: true, reason: `Your clue says "${target.word}". Make it say it without saying it!` });
   }
-  // Embedding + rarity runs alongside the AI calls; if it fails we still play (rarity falls back to unique).
-  const rarityP = embed(clue)
+
+  // Speed: AI calls, embedding + rarity and the DB checks all start NOW, in parallel.
+  const ms: Record<string, number> = {};
+  const timed = <T>(k: string, p: Promise<T>) => p.finally(() => { ms[k] = Date.now() - t0; });
+  const candsP = timed('model', candidatesFor(clue));
+  const truthP = timed('truth', truthCheck(target, clue));
+  const rarityP = timed('embed_rarity', embed(clue)
     .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
-    .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; });
+    .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; }));
+  candsP.catch(() => {}); truthP.catch(() => {});
+  const checkP = timed('db_checks', (async () => {
+    const pid = await playerId(req, body.playerId);
+    if (!pid) return { error: json({ error: 'bad input' }, 400) };
+    const [{ data: match }, prior] = await Promise.all([
+      db.from('misi_matches').select('player_id, target_ids, finished').eq('id', body.matchId).single(),
+      db.from('misi_attempts').select('hit').eq('match_id', body.matchId).eq('target_id', target.id),
+    ]);
+    if (!match || match.player_id !== pid) return { error: json({ error: 'not your match' }, 403) };
+    if (match.finished) return { error: json({ error: 'match finished' }, 409) };
+    if (!match.target_ids.includes(target.id)) return { error: json({ error: 'target not in match' }, 400) };
+    if (prior.data?.some((a) => a.hit)) return { error: json({ error: 'already solved' }, 409) };
+    // Attempt number is counted on the server; client's `attempt` is ignored.
+    return { pid, attemptNo: (prior.data?.length ?? 0) + 1 };
+  })());
+
+  const check = await checkP;
+  if ('error' in check) return check.error!;
+  const { pid, attemptNo } = check as { pid: string; attemptNo: number };
+
   let answer: string, hit: boolean, truthful: boolean, reason: string | undefined, rarity: number, similar: string[], embedding: number[] | null;
   try {
-    const [cands, truth, rr] = await Promise.all([candidatesFor(clue), truthCheck(target, clue), rarityP]);
+    const [cands, truth, rr] = await Promise.all([candsP, truthP, rarityP]);
+    const t1 = Date.now();
     ({ answer, hit } = decide(cands, await targetIndexes(target, cands)));
+    ms.same = Date.now() - t1;
     ({ truthful, reason } = truth);
     ({ rarity, similar, embedding } = rr);
   } catch (e) {
-    // AI (or DB) down: answer with a wrong word, score nothing, and don't use up the attempt.
+    // AI down: answer with a wrong word, score nothing, and don't use up the attempt.
     console.error('misi-ask AI fallback:', e);
     let word = fallbackWord();
     while (target.accept.includes(word)) word = fallbackWord();
-    const r: AskResult = { answer: word, hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'dodging' };
-    return json(r);
+    const r: AskResult = { answer: word, hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'thinking' };
+    // degraded = the AI failed; UI should say so and let the player retry.
+    return json({ ...r, degraded: true, reason: 'Mascot overloaded, try again', cause: String((e as Error).message ?? e).slice(0, 80) });
   }
   const wordCount = clueNorm.split(' ').filter(Boolean).length || 1;
   const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful, tier: target.tier }) : 0;
 
-  const ins = await db.from('misi_attempts').insert({
+  // Write the attempt after responding (background), so the player doesn't wait on it.
+  const write = db.from('misi_attempts').insert({
     match_id: body.matchId, player_id: pid, target_id: target.id, clue, clue_norm: clueNorm,
     answer, hit, truthful, rarity, score, attempt_no: attemptNo,
     embedding: embedding ? JSON.stringify(embedding) : null,
-  });
-  if (ins.error) throw ins.error;
+  }).then(({ error }) => { if (error) console.error('attempt insert failed', error); });
+  // deno-lint-ignore no-explicit-any
+  (globalThis as any).EdgeRuntime?.waitUntil?.(write);
 
+  ms.total = Date.now() - t0;
+  console.log(JSON.stringify({ timing: ms, model: MODEL }));
   const result: AskResult = { answer, hit, truthful, rarity, score, mascotState: hit ? 'exploding' : 'dodging', similar };
-  return json(truthful ? result : { ...result, reason });
+  return json({ ...(truthful ? result : { ...result, reason }), timing: ms });
 }
 
 // Claim a unique username for this player. Returns 409 if someone else has it.
