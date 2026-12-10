@@ -1,0 +1,177 @@
+// misi-ask: the only place game results are decided. Never trusts the client for hit/score.
+// Actions: start (create match), ask (mascot answer + truth check + score), finish (total + rank).
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { TARGETS } from '../_shared/targets.ts';
+import { SCORING, scoreClue } from '../_shared/scoring.ts';
+import type { AskResult, Target, Tier } from '../_shared/types.ts';
+
+const MODEL = 'claude-sonnet-5-5';
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  auth: { persistSession: false },
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Player id: the signed-in user if there is one, else the client's random id (anon sign-in may be off).
+async function playerId(req: Request, fallback?: string): Promise<string | null> {
+  const token = req.headers.get('Authorization')?.replace('Bearer ', '');
+  if (token) {
+    const { data } = await db.auth.getUser(token);
+    if (data.user) return data.user.id;
+  }
+  return fallback && UUID.test(fallback) ? fallback : null;
+}
+
+async function claude(system: string, user: string, maxTokens: number): Promise<string> {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
+  });
+  if (!r.ok) throw new Error(`anthropic ${r.status}: ${await r.text()}`);
+  const d = await r.json();
+  const text = (d.content ?? []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('').trim();
+  if (!text) console.error('empty claude reply', JSON.stringify(d).slice(0, 500));
+  return text;
+}
+
+// The mascot never sees the target: it only reads the clue, so it can't cheat either way.
+const MASCOT_SYSTEM = `You are the mascot in a word game. The player writes a clue; you reply with EXACTLY ONE word (or one proper name, e.g. "Burkina Faso" counts as one name) that the clue describes.
+Rules:
+- You fight back. If the clue fits more than one answer, deliberately give a DIFFERENT valid answer than the most obvious one.
+- Only give the obvious answer when the clue truly fits nothing else.
+- Never say anything that isn't a real, correct answer to the clue.
+- Output only the word. No punctuation, no explanation.`;
+
+const TRUTH_SYSTEM = `You are a strict fact checker for a word game. Given a target and a clue, decide whether the clue is factually true about the target. Reply with only "true" or "false".`;
+
+async function mascotAnswer(clue: string): Promise<string> {
+  const raw = await claude(MASCOT_SYSTEM, `Clue: ${clue}`, 40);
+  return raw.split('\n')[0].replace(/[."'!?]/g, '').trim().slice(0, 60) || '...';
+}
+
+async function truthCheck(target: Target, clue: string): Promise<boolean> {
+  const raw = await claude(TRUTH_SYSTEM, `Target: ${target.word}\nClue: ${clue}`, 10);
+  return raw.toLowerCase().startsWith('true');
+}
+
+// Rarity vs everyone who played this target: never used / used by ≤2 / common. Values from SCORING.
+async function rarityOf(targetId: string, clueNorm: string): Promise<number> {
+  const { count } = await db
+    .from('misi_attempts')
+    .select('id', { count: 'exact', head: true })
+    .eq('target_id', targetId)
+    .eq('clue_norm', clueNorm);
+  const n = count ?? 0;
+  if (n === 0) return SCORING.rarity.unique;
+  if (n <= 2) return SCORING.rarity.uncommon;
+  return SCORING.rarity.common;
+}
+
+function pickTargets(): Target[] {
+  const picked: Target[] = [];
+  const weights = SCORING.tierWeights as Record<Tier, number>;
+  while (picked.length < SCORING.targetsPerMatch) {
+    const pool = TARGETS.filter((t) => !picked.includes(t));
+    const total = pool.reduce((s, t) => s + (weights[t.tier] ?? 1), 0);
+    let roll = Math.random() * total;
+    const t = pool.find((x) => (roll -= weights[x.tier] ?? 1) <= 0) ?? pool[0];
+    picked.push(t);
+  }
+  return picked;
+}
+
+async function start(req: Request, body: { playerName?: string; playerId?: string }) {
+  const pid = await playerId(req, body.playerId);
+  if (!pid) return json({ error: 'no player' }, 400);
+  const name = (body.playerName ?? 'Player').trim().slice(0, 32) || 'Player';
+  const up = await db.from('misi_players').upsert({ id: pid, name });
+  if (up.error) throw up.error;
+  const targets = pickTargets();
+  const { data, error } = await db
+    .from('misi_matches')
+    .insert({ player_id: pid, target_ids: targets.map((t) => t.id) })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return json({ matchId: data.id, targets, playerId: pid });
+}
+
+async function ask(req: Request, body: { targetId: string; clue: string; matchId: string; playerId?: string }) {
+  const pid = await playerId(req, body.playerId);
+  const clue = (body.clue ?? '').trim().slice(0, 200);
+  if (!pid || !clue || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
+
+  const { data: match } = await db.from('misi_matches').select('player_id, target_ids, finished').eq('id', body.matchId).single();
+  if (!match || match.player_id !== pid) return json({ error: 'not your match' }, 403);
+  if (match.finished) return json({ error: 'match finished' }, 409);
+  if (!match.target_ids.includes(body.targetId)) return json({ error: 'target not in match' }, 400);
+  const target = TARGETS.find((t) => t.id === body.targetId);
+  if (!target) return json({ error: 'unknown target' }, 400);
+
+  // Attempt number is counted on the server; client's `attempt` is ignored.
+  const prior = await db.from('misi_attempts').select('hit').eq('match_id', body.matchId).eq('target_id', target.id);
+  if (prior.data?.some((a) => a.hit)) return json({ error: 'already solved' }, 409);
+  const attemptNo = (prior.data?.length ?? 0) + 1;
+
+  const clueNorm = norm(clue);
+  const [answer, truthful, rarity] = await Promise.all([
+    mascotAnswer(clue),
+    truthCheck(target, clue),
+    rarityOf(target.id, clueNorm),
+  ]);
+  const hit = target.accept.includes(norm(answer)) || norm(answer) === norm(target.word);
+  const wordCount = clueNorm.split(' ').filter(Boolean).length || 1;
+  const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful }) : 0;
+
+  const ins = await db.from('misi_attempts').insert({
+    match_id: body.matchId, player_id: pid, target_id: target.id, clue, clue_norm: clueNorm,
+    answer, hit, truthful, rarity, score, attempt_no: attemptNo,
+  });
+  if (ins.error) throw ins.error;
+
+  const result: AskResult = { answer, hit, truthful, rarity, score, mascotState: hit ? 'exploding' : 'dodging' };
+  return json(result);
+}
+
+async function finish(req: Request, body: { matchId: string; playerId?: string }) {
+  const pid = await playerId(req, body.playerId);
+  if (!pid || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
+  const { data: match } = await db.from('misi_matches').select('player_id').eq('id', body.matchId).single();
+  if (!match || match.player_id !== pid) return json({ error: 'not your match' }, 403);
+  const { data: rows } = await db.from('misi_attempts').select('score').eq('match_id', body.matchId);
+  const total = (rows ?? []).reduce((s, r) => s + r.score, 0);
+  await db.from('misi_matches').update({ total, finished: true, finished_at: new Date().toISOString() }).eq('id', body.matchId);
+  // Rank = 1 + players whose all-time total beats this player's.
+  const { data: board } = await db.from('misi_leaderboard').select('name, total');
+  const { data: me } = await db.from('misi_players').select('name').eq('id', pid).single();
+  const mine = board?.find((r) => r.name === me?.name)?.total ?? total;
+  const rank = 1 + (board ?? []).filter((r) => r.total > mine).length;
+  return json({ total, rank });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const body = await req.json();
+    if (body.action === 'start') return await start(req, body);
+    if (body.action === 'finish') return await finish(req, body);
+    return await ask(req, body);
+  } catch (e) {
+    console.error(e);
+    return json({ error: String((e as Error).message ?? e) }, 500);
+  }
+});
