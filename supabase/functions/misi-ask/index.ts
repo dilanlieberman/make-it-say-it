@@ -147,11 +147,13 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   return json(result);
 }
 
-async function finish(req: Request, body: { matchId: string; playerId?: string }) {
+async function finish(req: Request, body: { matchId: string; playerId?: string; playerName?: string }) {
   const pid = await playerId(req, body.playerId);
   if (!pid || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
   const { data: match } = await db.from('misi_matches').select('player_id').eq('id', body.matchId).single();
   if (!match || match.player_id !== pid) return json({ error: 'not your match' }, 403);
+  const newName = body.playerName?.trim().slice(0, 32);
+  if (newName) await db.from('misi_players').update({ name: newName }).eq('id', pid);
   const { data: rows } = await db.from('misi_attempts').select('score').eq('match_id', body.matchId);
   const total = (rows ?? []).reduce((s, r) => s + r.score, 0);
   await db.from('misi_matches').update({ total, finished: true, finished_at: new Date().toISOString() }).eq('id', body.matchId);

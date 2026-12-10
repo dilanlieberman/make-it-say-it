@@ -46,8 +46,8 @@ async function real_startMatch(playerName: string): Promise<{ matchId: string; t
   return { matchId: r.matchId, targets: r.targets };
 }
 
-async function real_finishMatch(matchId: string): Promise<{ total: number; rank: number }> {
-  return call<{ total: number; rank: number }>({ action: 'finish', matchId });
+async function real_finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }> {
+  return call<{ total: number; rank: number }>({ action: 'finish', matchId, playerName });
 }
 
 async function real_getLeaderboard(limit = 20): Promise<LeaderboardRow[]> {
@@ -101,9 +101,10 @@ async function mock_startMatch(playerName: string): Promise<{ matchId: string; t
   return { matchId, targets };
 }
 
-async function mock_finishMatch(matchId: string): Promise<{ total: number; rank: number }> {
+async function mock_finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }> {
   await sleep(200);
   const m = mockMatches.get(matchId);
+  if (m && playerName) m.name = playerName;
   const total = m?.total ?? 0;
   if (m) {
     const row = mockBoard.get(m.name) ?? { name: m.name, total: 0, matches: 0, best: 0 };
