@@ -7,7 +7,7 @@ import { ask, finishMatch, supabase } from '../lib/api';
 import { Mascot } from '../mascot/Mascot';
 import { SCORING } from '../data/scoring';
 import type { MascotState, Target } from '../types';
-import { lobbyId, playerName } from './identity';
+import { lobbyId, playerId, playerName } from './identity';
 import { useLobby } from './lobby';
 import './live.css';
 
@@ -31,7 +31,7 @@ export function LiveMatch({ onExit, onSolo }: { onExit?: () => void; onSolo?: ()
 
   if (phase === 'live' && lobby.live) {
     const l = lobby.live;
-    return <LiveGame key={l.liveId} matchId={l.matchId} targets={l.targets} channel={`misi-match:${l.liveId}`} names={{ [l.opponent.lid]: l.opponent.name }} onAgain={again} onExit={onExit} />;
+    return <LiveGame key={l.liveId} matchId={l.matchId} targets={l.targets} channel={`misi-match:${l.liveId}`} liveId={l.liveId} names={{ [l.opponent.lid]: l.opponent.name }} onAgain={again} onExit={onExit} />;
   }
   const searching = lobby.players.filter((p) => p.status === 'queue' && p.lid !== lobby.me);
   const others = Math.max(0, lobby.online - 1);
@@ -61,6 +61,7 @@ export function LiveGame(props: {
   matchId: string;
   targets: Target[];
   channel: string | null;          // realtime channel shared with the other player(s); null = vs the mascot bot
+  liveId?: string;                 // duel: misi_live_matches id (used to record a forfeit)
   names?: Record<string, string>;  // lobbyId -> display name, when known up front
   mode?: 'duel' | 'room';
   againLabel?: string;
@@ -162,7 +163,21 @@ export function LiveGame(props: {
     const t = setTimeout(() => setOppLeft(true), LEFT_GRACE_MS);
     return () => clearTimeout(t);
   }, [mode, anyGone, done]);
-  useEffect(() => { if (oppLeft) setDone(true); }, [oppLeft]);
+  // Record the forfeit first (server rates it as my win, their loss), then end -> finish rates my side.
+  useEffect(() => {
+    if (!oppLeft) return;
+    let off = false;
+    const end = () => { if (!off) setDone(true); };
+    if (!props.liveId || !supabase) { end(); return; }
+    const t = setTimeout(end, 4000); // never hang on the end screen
+    void (async () => {
+      try { await supabase!.rpc('misi_live_forfeit', { p_live: props.liveId, p_me: await playerId() }); }
+      catch (e) { console.warn('[live] forfeit not recorded', e); }
+      clearTimeout(t);
+      end();
+    })();
+    return () => { off = true; clearTimeout(t); };
+  }, [oppLeft, props.liveId]);
 
   // Round clock (wall time, so a background tab doesn't drift).
   useEffect(() => {
