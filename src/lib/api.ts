@@ -98,6 +98,13 @@ async function real_setEmail(email: string): Promise<void> {
 async function mock_setEmail(_email: string) {}
 export const setEmail = USE_MOCK ? mock_setEmail : real_setEmail;
 
+// Log that a round ran out of time (analysis only; no score, no attempt used). Fire-and-forget is fine.
+async function real_logTimeout(matchId: string, targetId: string): Promise<void> {
+  await call<{ ok: boolean }>({ action: 'timeout', matchId, targetId });
+}
+async function mock_logTimeout(_matchId: string, _targetId: string) {}
+export const logTimeout = USE_MOCK ? mock_logTimeout : real_logTimeout;
+
 let mockName: string | null = null;
 async function mock_signIn() { return { uid: 'mock-uid', name: mockName }; }
 async function mock_claimName(name: string) { mockName = name; }

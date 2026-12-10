@@ -118,22 +118,31 @@ async function claudeOnce(system: string, user: string, maxTokens: number, model
 }
 
 // The mascot never sees the target: it lists the answers the clue fits; the SERVER decides what it says.
-const CANDIDATES_SYSTEM = `Word game. List answers (one word or one proper name each) that satisfy EVERY detail of the clue. Drop any answer that fails even one detail. Most likely first, max 5. If only one thing fits, list only it.
-JSON only: {"candidates":["..."]}`;
+const CANDIDATES_SYSTEM = `Word game. List answers (one word or one proper name each) that satisfy EVERY detail of the clue. Drop any answer that fails even one detail.
+Only real, current, everyday answers a normal person would say; no extinct, rare, technical or niche alternatives unless the clue asks for them.
+For each, p = how likely (0-100) a typical person giving this clue means it; p values sum to about 100. Most likely first, max 5.
+JSON only: {"candidates":[{"a":"...","p":0}]}`;
+
+// Dodge thresholds: an alternative must be roughly as likely as the target to be a fair dodge.
+const DODGE_MIN_P: Record<MascotLevel, number> = { friendly: 101, fair: 101, tough: 20, ruthless: 5 };
+
+type Cand = { a: string; p: number };
 
 function parseJson<T>(raw: string): T | null {
   const m = raw.match(/\{[\s\S]*\}/);
   try { return m ? JSON.parse(m[0]) as T : null; } catch { return null; }
 }
 
-async function candidatesFor(clue: string, level: MascotLevel, retry = true): Promise<string[]> {
+async function candidatesFor(clue: string, level: MascotLevel, retry = true): Promise<Cand[]> {
   // The rank's mascot level shapes which answers come first (friendly = everyday word first).
-  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, `Clue: ${clue}`, 60, 'candidates');
+  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, `Clue: ${clue}`, 110, 'candidates');
   const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
   // Valid JSON with no candidates = clue too vague to answer: a normal miss, not an outage.
   if (Array.isArray(list) && list.length === 0) return [];
-  const out = (Array.isArray(list) ? list : []).filter((c): c is string => typeof c === 'string' && c.trim() !== '')
-    .map((c) => c.replace(/[."!?]/g, '').trim().slice(0, 60));
+  const out: Cand[] = (Array.isArray(list) ? list : []).map((c) =>
+    typeof c === 'string' ? { a: c, p: 0 } : { a: String((c as Cand)?.a ?? ''), p: Number((c as Cand)?.p) || 0 })
+    .map((c) => ({ ...c, a: c.a.replace(/[."!?]/g, '').trim().slice(0, 60) }))
+    .filter((c) => c.a !== '');
   if (!out.length) {
     if (retry) return candidatesFor(clue, level, false); // Haiku occasionally replies in prose
     throw new Error(`no candidates: ${raw.slice(0, 200)}`);
@@ -142,7 +151,9 @@ async function candidatesFor(clue: string, level: MascotLevel, retry = true): Pr
 }
 
 const squash = (s: string) => norm(s).replace(/ /g, '');
-const isTargetFast = (t: Target, a: string) => [t.word, ...t.accept].some((v) => squash(v) === squash(a));
+// Hit if the answer IS the target, or contains it as a whole word ("Rainbow's end" for Rainbow, "Bengal tiger" for Tiger).
+const isTargetFast = (t: Target, a: string) => [t.word, ...t.accept].some((v) =>
+  squash(v) === squash(a) || (norm(v).length >= 3 && ` ${norm(a)} `.includes(` ${norm(v)} `)));
 
 const SAME_SYSTEM = `Do any CANDIDATES name exactly the same thing as TARGET (spelling variant, transliteration, nickname)? Related/broader/narrower = no.
 JSON only: {"same":[0-based indexes]}`;
@@ -184,15 +195,24 @@ async function targetIndexes(target: Target, cands: string[], firstDecides = fal
 
 // Fight back, decided on the server: several answers fit and the target is one of them ->
 // say the most likely OTHER one. Exactly one fits -> say it (a hit if it's the target).
-function decide(cands: string[], targetIdx: Set<number>, level: MascotLevel): { answer: string; hit: boolean } {
+function decide(cands: Cand[], targetIdx: Set<number>, level: MascotLevel): { answer: string; hit: boolean } {
   if (cands.length === 0) return { answer: 'Huh?', hit: false };
-  // friendly / fair: say the most likely answer (the model already applied the level's ordering rule).
-  if (level === 'friendly' || level === 'fair' || cands.length === 1) return { answer: cands[0], hit: targetIdx.has(0) };
-  const others = cands.map((_, i) => i).filter((i) => !targetIdx.has(i));
-  if (!others.length) return { answer: cands[0], hit: true }; // every candidate is the target (spelling variants)
-  // tough: most likely OTHER answer. ruthless: the least obvious other answer.
-  const pick = level === 'ruthless' ? others[others.length - 1] : others[0];
-  return { answer: cands[pick], hit: false };
+  const tIdx = cands.findIndex((_, i) => targetIdx.has(i));
+  // Target not among the answers: say the most likely one (a miss).
+  if (tIdx < 0) return { answer: cands[0].a, hit: false };
+  // Fair dodge only: an alternative that is roughly as likely as the target (threshold by level).
+  // friendly / fair never dodge away from a fitting target; tough needs p >= 20; ruthless p >= 5 (least obvious one).
+  // Also dodge when the target isn't dominant (p < 50, e.g. "A river") and an alternative has a real share (p >= 8).
+  const targetP = cands[tIdx].p;
+  const alts = cands.map((c, i) => ({ ...c, i })).filter((c) => !targetIdx.has(c.i) &&
+    (c.p >= DODGE_MIN_P[level] || (level !== 'friendly' && level !== 'fair' && targetP < 50 && c.p >= Math.min(8, DODGE_MIN_P[level]))));
+  if (!alts.length || level === 'friendly' || level === 'fair') {
+    // friendly/fair: say the top answer; that's a hit only if the target is the top answer.
+    if ((level === 'friendly' || level === 'fair') && tIdx !== 0) return { answer: cands[0].a, hit: false };
+    return { answer: cands[tIdx].a, hit: true };
+  }
+  const pick = level === 'ruthless' ? alts[alts.length - 1] : alts[0];
+  return { answer: pick.a, hit: false };
 }
 
 const TRUTH_SYSTEM = `Fact-check a word-game clue about a target. false ONLY if clearly factually wrong; true if true, partly true, vague, or unsure.
@@ -270,11 +290,36 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   if (!clue || !target || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
 
   const clueNorm = norm(clue);
+  // Player + match checks (shared by the cheat path and the normal path).
+  const validate = async () => {
+    const pid = await playerId(req, body.playerId);
+    if (!pid) return { error: json({ error: 'bad input' }, 400) };
+    const [{ data: match }, prior] = await Promise.all([
+      db.from('misi_matches').select('player_id, target_ids, finished').eq('id', body.matchId).single(),
+      db.from('misi_attempts').select('hit, cheat, timed_out').eq('match_id', body.matchId).eq('target_id', target.id),
+    ]);
+    if (!match || match.player_id !== pid) return { error: json({ error: 'not your match' }, 403) };
+    if (match.finished) return { error: json({ error: 'match finished' }, 409) };
+    if (!match.target_ids.includes(target.id)) return { error: json({ error: 'target not in match' }, 400) };
+    if (prior.data?.some((a) => a.hit)) return { error: json({ error: 'already solved' }, 409) };
+    // Attempt number is counted on the server (cheats/timeouts don't count); client's `attempt` is ignored.
+    const real = (prior.data ?? []).filter((a) => !a.cheat && !a.timed_out).length;
+    return { pid, attemptNo: real + 1 };
+  };
+
   // Core rule: make it say it WITHOUT saying it. Only the target word itself (ignoring spaces/punctuation) is cheating;
   // synonyms from the accept list are fine ("water bear" for Tardigrade).
   const w = norm(target.word);
   const cheat = w.length >= 4 ? squash(clue).includes(w.replace(/ /g, '')) : ` ${clueNorm} `.includes(` ${w} `);
   if (cheat) {
+    const v = await validate();
+    if ('error' in v) return v.error!;
+    // Logged for analysis; score 0, doesn't use up an attempt.
+    await db.from('misi_attempts').insert({
+      match_id: body.matchId, player_id: v.pid, target_id: target.id, clue, clue_norm: clueNorm,
+      answer: 'Cheater', hit: false, truthful: false, rarity: 0, score: 0, attempt_no: v.attemptNo,
+      cheat: true, ms: Date.now() - t0,
+    }).then(({ error }) => { if (error) console.error('cheat log failed', error); });
     const r: AskResult = { answer: 'Cheater', hit: false, truthful: false, rarity: 0, score: 0, mascotState: 'smug' };
     return json({ ...r, cheat: true, reason: `Your clue says "${target.word}". Make it say it without saying it!` });
   }
@@ -291,20 +336,7 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
     .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; }));
   candsP.catch(() => {}); truthP.catch(() => {});
-  const checkP = timed('db_checks', (async () => {
-    const pid = await playerId(req, body.playerId);
-    if (!pid) return { error: json({ error: 'bad input' }, 400) };
-    const [{ data: match }, prior] = await Promise.all([
-      db.from('misi_matches').select('player_id, target_ids, finished').eq('id', body.matchId).single(),
-      db.from('misi_attempts').select('hit').eq('match_id', body.matchId).eq('target_id', target.id),
-    ]);
-    if (!match || match.player_id !== pid) return { error: json({ error: 'not your match' }, 403) };
-    if (match.finished) return { error: json({ error: 'match finished' }, 409) };
-    if (!match.target_ids.includes(target.id)) return { error: json({ error: 'target not in match' }, 400) };
-    if (prior.data?.some((a) => a.hit)) return { error: json({ error: 'already solved' }, 409) };
-    // Attempt number is counted on the server; client's `attempt` is ignored.
-    return { pid, attemptNo: (prior.data?.length ?? 0) + 1 };
-  })());
+  const checkP = timed('db_checks', validate());
 
   const check = await checkP;
   if ('error' in check) return check.error!;
@@ -315,7 +347,7 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     const [cands, truth, rr] = await Promise.all([candsP, truthP, rarityP]);
     const t1 = Date.now();
     const level = await levelP;
-    ({ answer, hit } = decide(cands, await targetIndexes(target, cands, level === 'friendly' || level === 'fair'), level));
+    ({ answer, hit } = decide(cands, await targetIndexes(target, cands.map((c) => c.a), level === 'friendly' || level === 'fair'), level));
     ms.same = Date.now() - t1;
     ({ truthful, reason } = truth);
     ({ rarity, similar, embedding } = rr);
@@ -336,6 +368,7 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     match_id: body.matchId, player_id: pid, target_id: target.id, clue, clue_norm: clueNorm,
     answer, hit, truthful, rarity, score, attempt_no: attemptNo,
     embedding: embedding ? JSON.stringify(embedding) : null,
+    ms: Date.now() - t0,
   }).then(({ error }) => { if (error) console.error('attempt insert failed', error); });
   // Stats vs everyone (and you) on this target, computed before this attempt is stored; runs alongside the write.
   const statsP = db.rpc('misi_clue_stats', { p_target_id: target.id, p_player: pid, p_score: score })
@@ -385,6 +418,23 @@ async function setEmailAction(req: Request, body: { email?: string }) {
   await db.from('misi_players').upsert({ id: u.user.id, name: 'Player' }, { onConflict: 'id', ignoreDuplicates: true });
   const { error } = await db.from('misi_players').update({ email }).eq('id', u.user.id);
   if (error) return error.code === '23505' ? json({ error: 'email taken' }, 409) : (() => { throw error; })();
+  return json({ ok: true });
+}
+
+// A round ran out of time: log it (score 0, no attempt number used).
+async function timeoutAction(req: Request, body: { matchId: string; targetId: string; playerId?: string }) {
+  const pid = await playerId(req, body.playerId);
+  const target = TARGETS.find((t) => t.id === body.targetId);
+  if (!pid || !target || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
+  const { data: match } = await db.from('misi_matches').select('player_id, target_ids').eq('id', body.matchId).single();
+  if (!match || match.player_id !== pid || !match.target_ids.includes(target.id)) return json({ error: 'not your match' }, 403);
+  const { count } = await db.from('misi_attempts').select('id', { count: 'exact', head: true })
+    .eq('match_id', body.matchId).eq('target_id', target.id).eq('cheat', false).eq('timed_out', false);
+  const { error } = await db.from('misi_attempts').insert({
+    match_id: body.matchId, player_id: pid, target_id: target.id, clue: '', clue_norm: '',
+    answer: '', hit: false, truthful: true, rarity: 0, score: 0, attempt_no: (count ?? 0) + 1, timed_out: true,
+  });
+  if (error) throw error;
   return json({ ok: true });
 }
 
@@ -445,6 +495,7 @@ Deno.serve(async (req) => {
     if (body.action === 'card') return await card(req, body);
     if (body.action === 'claim') return await claim(req, body);
     if (body.action === 'email') return await setEmailAction(req, body);
+    if (body.action === 'timeout') return await timeoutAction(req, body);
     if (body.action === 'whoami') return await whoami(req, body);
     if (body.action === 'finish') return await finish(req, body);
     return await ask(req, body);
