@@ -234,6 +234,21 @@ async function whoami(req: Request, body: { playerId?: string }) {
   return json({ uid: pid, name: data?.username ?? null });
 }
 
+// Store a result card PNG (base64) at misi-cards/{player}/{match}.png. Used when the client isn't signed in.
+async function card(req: Request, body: { matchId: string; playerId?: string; png?: string }) {
+  const pid = await playerId(req, body.playerId);
+  if (!pid || !UUID.test(body.matchId ?? '') || !body.png) return json({ error: 'bad input' }, 400);
+  const { data: match } = await db.from('misi_matches').select('player_id').eq('id', body.matchId).single();
+  if (!match || match.player_id !== pid) return json({ error: 'not your match' }, 403);
+  const bytes = Uint8Array.from(atob(body.png.replace(/^data:image\/png;base64,/, '')), (c) => c.charCodeAt(0));
+  if (bytes.length > 2_000_000) return json({ error: 'too big' }, 413);
+  const path = `${pid}/${body.matchId}.png`;
+  const up = await db.storage.from('misi-cards').upload(path, bytes, { contentType: 'image/png', upsert: true });
+  if (up.error) throw up.error;
+  await db.from('misi_matches').update({ card_path: path }).eq('id', body.matchId);
+  return json({ path, url: db.storage.from('misi-cards').getPublicUrl(path).data.publicUrl });
+}
+
 async function finish(req: Request, body: { matchId: string; playerId?: string; playerName?: string }) {
   const pid = await playerId(req, body.playerId);
   if (!pid || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
@@ -256,6 +271,7 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json();
     if (body.action === 'start') return await start(req, body);
+    if (body.action === 'card') return await card(req, body);
     if (body.action === 'claim') return await claim(req, body);
     if (body.action === 'whoami') return await whoami(req, body);
     if (body.action === 'finish') return await finish(req, body);

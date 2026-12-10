@@ -56,9 +56,12 @@ async function real_finishMatch(matchId: string, playerName?: string): Promise<{
 }
 
 async function real_getLeaderboard(limit = 20): Promise<LeaderboardRow[]> {
-  const { data, error } = await supabase!.from('misi_leaderboard').select('name,total,matches,best').limit(limit);
+  const { data, error } = await supabase!.from('misi_leaderboard').select('name,total,matches,best,card_path').limit(limit);
   if (error) throw error;
-  return (data ?? []) as LeaderboardRow[];
+  return (data ?? []).map(({ card_path, ...r }) => ({
+    ...r,
+    cardUrl: card_path ? supabase!.storage.from('misi-cards').getPublicUrl(card_path).data.publicUrl : undefined,
+  })) as LeaderboardRow[];
 }
 
 // ───────────── auth: anon sign-in + username ─────────────
@@ -76,6 +79,19 @@ async function real_claimName(name: string): Promise<void> {
 let mockName: string | null = null;
 async function mock_signIn() { return { uid: 'mock-uid', name: mockName }; }
 async function mock_claimName(name: string) { mockName = name; }
+
+// ───────────── storage: result cards ─────────────
+// Uploads via the Edge Function (works with or without a real auth session); returns the public URL.
+async function real_uploadCard(matchId: string, png: Blob): Promise<string> {
+  const buf = new Uint8Array(await png.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const r = await call<{ url: string }>({ action: 'card', matchId, png: btoa(bin) });
+  return r.url;
+}
+async function mock_uploadCard(_matchId: string, png: Blob) { return URL_create(png); }
+const URL_create = (b: Blob) => globalThis.URL.createObjectURL(b);
+export const uploadCard = USE_MOCK ? mock_uploadCard : real_uploadCard;
 
 export const signIn = USE_MOCK ? mock_signIn : real_signIn;
 export const claimName = USE_MOCK ? mock_claimName : real_claimName;
