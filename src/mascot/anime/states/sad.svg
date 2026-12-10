@@ -141,7 +141,7 @@
 <path d="M175 300 L135 280 L155 250 L120 225 L145 190" stroke="#f4fff9" stroke-width="4.5" fill="none" stroke-linejoin="round" stroke-linecap="round" opacity="0.4"/>
 <path d="M820 390 L860 375 L845 345 L890 325 L880 290" stroke="#7C8BA1" stroke-width="12" fill="none" stroke-linejoin="round" stroke-linecap="round" opacity="0.45" filter="url(#glow)"/>
 <path d="M820 390 L860 375 L845 345 L890 325 L880 290" stroke="#f4fff9" stroke-width="4.5" fill="none" stroke-linejoin="round" stroke-linecap="round" opacity="0.4"/>
-<g transform="translate(730 205) rotate(12)" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, sans-serif" font-weight="900" font-size="150" text-anchor="middle">
+<g transform="translate(730 205) rotate(12)" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic, Meiryo, Noto Sans CJK JP, Noto Sans JP, sans-serif" font-weight="900" font-size="150" text-anchor="middle">
 <text stroke="#06120c" stroke-width="26" stroke-linejoin="round" fill="#06120c">ガーン</text>
 <text stroke="#fff" stroke-width="10" stroke-linejoin="round" fill="#fff">ガーン</text>
 <text fill="#7C8BA1">ガーン</text>

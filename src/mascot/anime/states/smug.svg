@@ -242,7 +242,7 @@
 <path d="M700 884 Q702.4 897.6 716 900 Q702.4 902.4 700 916 Q697.6 902.4 684 900 Q697.6 897.6 700 884Z" fill="#fff" filter="url(#glow)"/>
 <path d="M310 836 Q313.6 856.4 334 860 Q313.6 863.6 310 884 Q306.4 863.6 286 860 Q306.4 856.4 310 836Z" fill="#fff" filter="url(#glow)"/>
 <path d="M900 506 Q902.1 517.9 914 520 Q902.1 522.1 900 534 Q897.9 522.1 886 520 Q897.9 517.9 900 506Z" fill="#fff" filter="url(#glow)"/>
-<g transform="translate(730 205) rotate(12)" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, sans-serif" font-weight="900" font-size="150" text-anchor="middle">
+<g transform="translate(730 205) rotate(12)" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic, Meiryo, Noto Sans CJK JP, Noto Sans JP, sans-serif" font-weight="900" font-size="150" text-anchor="middle">
 <text stroke="#06120c" stroke-width="26" stroke-linejoin="round" fill="#06120c">フフン</text>
 <text stroke="#fff" stroke-width="10" stroke-linejoin="round" fill="#fff">フフン</text>
 <text fill="#F43F5E">フフン</text>

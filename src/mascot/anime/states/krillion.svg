@@ -315,7 +315,7 @@
 <path d="M930 912 Q934.2 935.8 958 940 Q934.2 944.2 930 968 Q925.8 944.2 902 940 Q925.8 935.8 930 912Z" fill="hsl(16 100% 80%)" filter="url(#glow)"/>
 <path d="M80 858 Q83.3 876.7 102 880 Q83.3 883.3 80 902 Q76.7 883.3 58 880 Q76.7 876.7 80 858Z" fill="hsl(63 100% 80%)" filter="url(#glow)"/>
 <path d="M600 34 Q603.9 56.1 626 60 Q603.9 63.9 600 86 Q596.1 63.9 574 60 Q596.1 56.1 600 34Z" fill="hsl(110 100% 80%)" filter="url(#glow)"/>
-<g transform="translate(660 205) rotate(12)" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, sans-serif" font-weight="900" font-size="98" text-anchor="middle">
+<g transform="translate(660 205) rotate(12)" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic, Meiryo, Noto Sans CJK JP, Noto Sans JP, sans-serif" font-weight="900" font-size="98" text-anchor="middle">
 <text stroke="#06120c" stroke-width="26" stroke-linejoin="round" fill="#06120c">キラーン!</text>
 <text stroke="#fff" stroke-width="10" stroke-linejoin="round" fill="#fff">キラーン!</text>
 <text fill="url(#bodyTL)">キラーン!</text>

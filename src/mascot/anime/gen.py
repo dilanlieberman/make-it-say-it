@@ -24,6 +24,10 @@ STATES = {
     'smug':      dict(c='#F43F5E', look=(2.5, 3), lid=5.5, brows=('angry', 'raised'), eyes='normal', mouth='smirk', sfx='フフン', extras=['glint']),
     'exploding': dict(c='#FACC15', look=(0, 0), lid=0, brows=('happy', 'happy'), eyes='happy', mouth='roar', sfx='ドカーン!', extras=['boom']),
     'sad':       dict(c='#7C8BA1', look=(0, 2.5), lid=1.5, brows=('worried', 'worried'), eyes='teary', mouth='wobble', sfx='ガーン', extras=['tears', 'gloom']),
+    # In-game animation frames (character-only renders)
+    'talking_mid':    dict(c='#3ECF8E', look=(0, 0.5), lid=0, brows=('soft', 'soft'), eyes='normal', mouth='talkmid', sfx='ペラペラ', extras=['lines']),
+    'talking_closed': dict(c='#3ECF8E', look=(0, 0.5), lid=0, brows=('soft', 'soft'), eyes='normal', mouth='smile', sfx='ペラペラ', extras=['lines']),
+    'idle_blink':     dict(c='#3ECF8E', look=(0, 0), lid=0, brows=('soft', 'soft'), eyes='blink', mouth='smile', sfx='ジー', extras=[]),
     'krillion':  dict(c='#E879F9', look=(0, 0), lid=0, brows=('happy', 'happy'), eyes='star', mouth='roar', sfx='キラーン!', extras=['boom', 'rainbow']),
 }
 
@@ -51,6 +55,8 @@ MOUTHS = {
     'roar':  '<path d="M43 61.5 Q55.5 59.5 68 60.5 Q66.5 75.5 55.5 76 Q44.5 75.5 43 61.5Z" fill="#2a0710" stroke="{ink}" stroke-width="1.4"/>'
              '<path d="M47.5 70.5 Q55.5 65.5 63.5 70 Q60 75.5 55.5 75.5 Q50.5 75.5 47.5 70.5Z" fill="#ff5e86"/>'
              '<path d="M45.6 61.7 L48.6 61.4 L47.2 66Z M62.4 60.8 L65.4 60.9 L64 65.4Z" fill="#fff" stroke="{ink}" stroke-width="0.5"/>',
+    'talkmid': '<path d="M48 63 Q55.5 62 63 62.8 Q62 68.5 55.5 69 Q49 68.5 48 63Z" fill="#2a0710" stroke="{ink}" stroke-width="1.3"/>'
+               '<path d="M51 66.6 Q55.5 64.8 60 66.4 Q58 68.6 55.5 68.6 Q52.5 68.6 51 66.6Z" fill="#ff5e86"/>',
     'wobble': '<path d="M46 69 q2.4 -3.6 4.8 0 t4.8 0 t4.8 0 t4.8 0" stroke="{ink}" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
 }
 
@@ -70,7 +76,10 @@ def eye(cx, cy, m, st, body, brow_key, uid):
     """One big anime eye; m=1 left eye, m=-1 mirrored right eye."""
     g = [f'<g transform="translate({cx} {cy}) scale({m * 1.18} 1.18)">']
     mode = st['eyes']
-    if mode == 'happy':
+    if mode == 'blink':
+        g.append(f'<path d="M-10 0 Q0 6 10 -1" stroke="{INK}" stroke-width="3.2" fill="none" stroke-linecap="round"/>')
+        g.append(f'<path d="M9 -1 l3.2 -1.6 M7.6 1.4 l3 0.4" stroke="{INK}" stroke-width="1.1" stroke-linecap="round"/>')
+    elif mode == 'happy':
         # Squeezed-shut ^ eyes with lashes
         g.append(f'<path d="M-10 4 Q-1 -11 10 2" stroke="{INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/>')
         g.append(f'<path d="M9 1.5 l3.4 -1.2 M7.8 -1.8 l3 -2.4" stroke="{INK}" stroke-width="1.2" stroke-linecap="round"/>')
@@ -119,7 +128,7 @@ def sparkle(x, y, r, col='#fff'):
             f'Q{x - r * 0.15} {y + r * 0.15} {x - r} {y} Q{x - r * 0.15} {y - r * 0.15} {x} {y - r}Z" fill="{col}" filter="url(#glow)"/>')
 
 
-def build(name, st):
+def build(name, st, char=False):
     random.seed(7)
     C = st['c']
     rainbow = 'rainbow' in st['extras']
@@ -128,7 +137,10 @@ def build(name, st):
     W, cx, cy = 1000, 500, 480
     o = []
     a = o.append
-    a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {W}" width="{W}" height="{W}">')
+    if char:
+        a('<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 20 900 900" width="900" height="900">')
+    else:
+        a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {W}" width="{W}" height="{W}">')
     a(f'''<defs>
   <radialGradient id="bg" cx="50%" cy="48%" r="65%">
     <stop offset="0" stop-color="{mix(C, '#000000', 0.45)}"/>
@@ -172,10 +184,13 @@ def build(name, st):
     <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
   </filter>
 </defs>''')
-    a(f'<rect width="{W}" height="{W}" fill="url(#bg)"/>')
-    a(f'<rect width="{W}" height="{W}" fill="url(#dots)" opacity="0.18" mask="url(#dotmask)"/>')
+    if not char:
+        a(f'<rect width="{W}" height="{W}" fill="url(#bg)"/>')
+        a(f'<rect width="{W}" height="{W}" fill="url(#dots)" opacity="0.18" mask="url(#dotmask)"/>')
 
-    if gloom:
+    if char:
+        pass  # no background in the in-game character
+    elif gloom:
         # Sad: vertical gloom lines instead of a burst
         for i in range(70):
             x = random.uniform(0, W)
@@ -193,8 +208,9 @@ def build(name, st):
             col = (f'hsl({int(math.degrees(ang)) % 360} 95% 70%)' if rainbow else '#f2fff8') if i % 5 else C
             a(f'<polygon points="{x1:.1f},{y1:.1f} {x2:.1f},{y2:.1f} {xt:.1f},{yt:.1f}" fill="{col}" opacity="{random.uniform(0.25, 0.7):.2f}"/>')
 
-    a(f'<circle cx="{cx}" cy="{cy}" r="{400 if "boom" in st["extras"] else 360}" fill="url(#aura)"/>')
-    if not gloom:
+    if not char:
+        a(f'<circle cx="{cx}" cy="{cy}" r="{400 if "boom" in st["extras"] else 360}" fill="url(#aura)"/>')
+    if not gloom and not char:
         pts = []
         spikes = 24 if 'boom' in st['extras'] else 18
         for i in range(spikes * 2):
@@ -274,7 +290,7 @@ def build(name, st):
         a(f'<path d="{d}" stroke="{col}" stroke-width="12" fill="none" stroke-linejoin="round" stroke-linecap="round" opacity="0.45" filter="url(#glow)"/>')
         a(f'<path d="{d}" stroke="#f4fff9" stroke-width="4.5" fill="none" stroke-linejoin="round" stroke-linecap="round" opacity="{0.4 if gloom else 1}"/>')
 
-    if not gloom:
+    if not gloom and not char:
         spark = ((230, 200, 30), (790, 230, 22), (860, 820, 34), (130, 520, 18), (700, 900, 16), (310, 860, 24), (900, 520, 14))
         if 'boom' in ex:
             spark += ((120, 140, 40), (930, 940, 28), (80, 880, 22), (600, 60, 26))
@@ -286,7 +302,7 @@ def build(name, st):
     sfx_fill = 'url(#bodyTL)' if rainbow else C
     # Thinking puts its thought bubbles top-right, so its SFX goes top-left.
     pos = 'translate(250 175) rotate(-10)' if 'dots' in ex else f'translate({730 - max(0, len(st["sfx"]) - 3) * 35} 205) rotate(12)'
-    a(f'<g transform="{pos}" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, sans-serif" font-weight="900" font-size="{size}" text-anchor="middle">')
+    a(f'<g transform="{pos}" font-family="Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic, Meiryo, Noto Sans CJK JP, Noto Sans JP, sans-serif" font-weight="900" font-size="{size}" text-anchor="middle">')
     a(f'<text stroke="{INK}" stroke-width="26" stroke-linejoin="round" fill="{INK}">{st["sfx"]}</text>')
     a(f'<text stroke="#fff" stroke-width="10" stroke-linejoin="round" fill="#fff">{st["sfx"]}</text>')
     a(f'<text fill="{sfx_fill}">{st["sfx"]}</text>')
@@ -298,7 +314,15 @@ def build(name, st):
 if __name__ == '__main__':
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
+    # In-game character frames (transparent background)
+    char_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'char')
+    os.makedirs(char_dir, exist_ok=True)
     for name, st in STATES.items():
+        with open(os.path.join(char_dir, f'{name}.svg'), 'w') as f:
+            f.write(build(name.split('_')[0], st, char=True))
+    for name, st in STATES.items():
+        if '_' in name:
+            continue  # animation frames only exist as character renders
         with open(os.path.join(out, f'{name}.svg'), 'w') as f:
             f.write(build(name, st))
         print('wrote', name)
