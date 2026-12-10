@@ -51,24 +51,18 @@ export default function App() {
 
   return (
     <div className="app">
-      <nav className="top">
+      {view !== 'home' && <nav className="top">
         <div>
           <div className="brand" onClick={home}>Make It <span>Say It</span></div>
           <HeaderStatus />
         </div>
         {view === 'game' && <button className="link" onClick={home} aria-label="Quit to home">✕</button>}
-      </nav>
-      {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} />}
+        {view === 'board' && <button className="link" onClick={home}>← Home</button>}
+      </nav>}
+      {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} onBoard={() => setView('board')} />}
       {view === 'game' && <Game key={matchKey} onHome={home} onLive={() => setView('live')} />}
       {view === 'board' && <div className="screen"><Leaderboard /></div>}
       {view === 'live' && <LiveMatch onExit={home} />}
-      {view !== 'game' && view !== 'live' && (
-        <nav className="tabs">
-          <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}><span>🏆</span>Board</button>
-          <button className={`tab-battle ${view === 'home' ? 'on' : ''}`} onClick={view === 'home' ? battle : home}><span>⚔️</span>Battle</button>
-          <button onClick={() => setView('live')}><span>🔴</span>Live</button>
-        </nav>
-      )}
     </div>
   );
 }

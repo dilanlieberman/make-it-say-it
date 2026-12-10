@@ -220,3 +220,33 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .rd-tier, .row-tier { font-size: 13px; color: var(--muted); font-family: system-ui, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .row-tier { margin-left: 8px; }
 @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+
+/* ===== Home v2: one screen, no scroll ===== */
+.home2 { min-height: 100dvh; display: flex; flex-direction: column; gap: clamp(5px, 1.3dvh, 14px); padding: 8px 14px max(12px, env(safe-area-inset-bottom)); animation: fadein .25s ease; }
+.h2-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.h2-top .brand { font-size: 20px; }
+.h2-me { text-align: right; display: flex; flex-direction: column; font-size: 13px; }
+.h2-me b { font-family: var(--game); font-weight: 400; font-size: 16px; }
+.h2-me span { color: var(--gold); font-weight: 700; }
+.h2-hero h1 { font-family: var(--game); font-weight: 400; font-size: clamp(24px, 7.2vw, 32px); line-height: 1.02; margin: 0; color: var(--green); text-shadow: 0 3px 0 var(--green-dark); }
+.h2-hero p { margin: 4px 0 0; font-size: 14px; line-height: 1.35; color: var(--text); }
+.h2-hero p b { color: var(--green); }
+.h2-mascot { display: flex; align-items: center; gap: 10px; }
+.h2-mascot > :first-child { flex-shrink: 0; }
+.h2-bubble { position: relative; background: #fff; color: #111; font-family: var(--game); font-size: 17px; line-height: 1.1; padding: 10px 14px; border-radius: 16px; border: 3px solid #000; box-shadow: 0 3px 0 #000; }
+.h2-bubble::before { content: ''; position: absolute; left: -11px; top: 50%; transform: translateY(-50%); border: 8px solid transparent; border-right-color: #000; }
+.h2-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.h2-rules li { display: flex; align-items: center; gap: 10px; background: #1a1a1a; border: 2px solid #000; border-radius: 12px; padding: 5px 10px; font-size: 14px; line-height: 1.2; }
+.h2-rules b { color: var(--green); }
+.h2-ico { font-family: var(--game); color: var(--green); font-size: 18px; width: 26px; text-align: center; flex-shrink: 0; }
+.h2-stakes { text-align: center; font-size: 15px; font-weight: 600; }
+.h2-stakes b { font-family: var(--game); font-weight: 400; font-size: 17px; }
+.h2-stakes .g { color: var(--gold); font-family: var(--game); font-weight: 400; font-size: 17px; }
+.h2-cta { flex: 1 1 auto; min-height: 84px; max-height: 150px; justify-content: center; display: flex; flex-direction: column; align-items: center; padding: 8px 10px 8px; border-radius: 22px; cursor: pointer; color: #3a2600; background: linear-gradient(#ffe07a, var(--gold)); border: 3px solid #000; box-shadow: inset 0 3px 0 #fff3c4, inset 0 -6px 0 var(--gold-dark), 0 6px 0 #000; animation: breathe 1.6s ease-in-out infinite; }
+.h2-cta:active { transform: translateY(4px); box-shadow: inset 0 3px 0 #fff3c4, inset 0 -3px 0 var(--gold-dark), 0 2px 0 #000; animation: none; }
+.h2-cta-main { font-family: var(--game); font-size: clamp(40px, 13vw, 56px); line-height: 1; text-shadow: 0 2px 0 #fff3c4; }
+.h2-cta-sub { font-size: 14px; font-weight: 700; opacity: .8; margin-top: 2px; }
+.h2-row { display: flex; gap: 8px; align-items: stretch; }
+.h2-mini { flex: 1; font-family: var(--game); font-size: 17px; color: var(--text); background: #222; border: 3px solid #000; border-radius: 14px; box-shadow: inset 0 -3px 0 #111, 0 3px 0 #000; cursor: pointer; }
+.h2-qr { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); line-height: 1.15; }
+.h2-qr .qr { padding: 3px; border-width: 2px; border-radius: 8px; box-shadow: none; }
