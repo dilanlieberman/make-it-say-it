@@ -259,14 +259,13 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const wordCount = clueNorm.split(' ').filter(Boolean).length || 1;
   const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful, tier: target.tier }) : 0;
 
-  // Write the attempt after responding (background), so the player doesn't wait on it.
+  // Awaited (~50 ms): finish sums these rows, so the score must be stored before the reply.
   const write = db.from('misi_attempts').insert({
     match_id: body.matchId, player_id: pid, target_id: target.id, clue, clue_norm: clueNorm,
     answer, hit, truthful, rarity, score, attempt_no: attemptNo,
     embedding: embedding ? JSON.stringify(embedding) : null,
   }).then(({ error }) => { if (error) console.error('attempt insert failed', error); });
-  // deno-lint-ignore no-explicit-any
-  (globalThis as any).EdgeRuntime?.waitUntil?.(write);
+  await write;
 
   ms.total = Date.now() - t0;
   console.log(JSON.stringify({ timing: ms, model: MODEL }));
@@ -324,12 +323,15 @@ async function finish(req: Request, body: { matchId: string; playerId?: string; 
   const { data: rows } = await db.from('misi_attempts').select('score').eq('match_id', body.matchId);
   const total = (rows ?? []).reduce((s, r) => s + r.score, 0);
   await db.from('misi_matches').update({ total, finished: true, finished_at: new Date().toISOString() }).eq('id', body.matchId);
-  // Rank = 1 + players whose all-time total beats this player's.
-  const { data: board } = await db.from('misi_leaderboard').select('name, total');
-  const { data: me } = await db.from('misi_players').select('name, username').eq('id', pid).single();
-  const mine = board?.find((r) => r.name === (me?.username ?? me?.name))?.total ?? total;
-  const rank = 1 + (board ?? []).filter((r) => r.total > mine).length;
-  return json({ total, rank });
+  // Trophy rating (E's misi_rate_match: idempotent, one rating event per match).
+  const { data: r, error: rErr } = await db.rpc('misi_rate_match', { p_match: body.matchId });
+  if (rErr) console.error('rate match failed', rErr);
+  const rt = Array.isArray(r) ? r[0] : r;
+  // Rank by rating = 1 + leaderboard rows with a higher rating.
+  const myRating = rt?.rating_after ?? (await db.from('misi_players').select('rating').eq('id', pid).single()).data?.rating ?? 0;
+  const { count } = await db.from('misi_leaderboard').select('name', { count: 'exact', head: true }).gt('rating', myRating);
+  const rank = 1 + (count ?? 0);
+  return json({ total, rank, ratingBefore: rt?.rating_before, ratingAfter: rt?.rating_after, ratingTier: rt?.rating_tier });
 }
 
 Deno.serve(async (req) => {

@@ -66,11 +66,12 @@ async function real_startMatch(playerName: string, targetIds?: string[]): Promis
 }
 
 async function real_finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }> {
+  // Also returns ratingBefore / ratingAfter / ratingTier (trophy rating), passed through as-is.
   return call<{ total: number; rank: number }>({ action: 'finish', matchId, playerName });
 }
 
 async function real_getLeaderboard(limit = 20): Promise<LeaderboardRow[]> {
-  const { data, error } = await supabase!.from('misi_leaderboard').select('name,total,matches,best,card_path').limit(limit);
+  const { data, error } = await supabase!.from('misi_leaderboard').select('name,total,matches,best,card_path,rating,ratingTier').limit(limit);
   if (error) throw error;
   return (data ?? []).map(({ card_path, ...r }) => ({
     ...r,

@@ -35,4 +35,6 @@ export interface LeaderboardRow {
   matches: number;
   best: number;
   cardUrl?: string;      // public URL of the latest result card in Storage
+  rating?: number;       // trophy-style rating (Elo), placeholder start 1000
+  ratingTier?: string;   // 'Bronze' | 'Silver' | 'Gold' | 'Diamond', computed server-side
 }
