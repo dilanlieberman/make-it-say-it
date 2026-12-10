@@ -51,12 +51,20 @@ async function claude(system: string, user: string, maxTokens: number): Promise<
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: anthropicHeaders(),
-    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
+    // Sonnet 5.5 thinks by default and the thinking eats a small max_tokens; 'between_tools' = answer directly.
+    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, thinking: { type: 'between_tools' }, system, messages: [{ role: 'user', content: user }] }),
   });
-  if (!r.ok) throw new Error(`anthropic ${r.status}: ${await r.text()}`);
+  if (!r.ok) {
+    const body = await r.text();
+    console.error('anthropic error', r.status, body.slice(0, 500));
+    throw new Error(`anthropic ${r.status}: ${body.slice(0, 200)}`);
+  }
   const d = await r.json();
   const text = (d.content ?? []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('').trim();
-  if (!text) console.error('empty claude reply', JSON.stringify(d).slice(0, 500));
+  if (!text) {
+    console.error('empty claude reply', JSON.stringify(d).slice(0, 500));
+    throw new Error('empty claude reply');
+  }
   return text;
 }
 
@@ -72,7 +80,17 @@ const TRUTH_SYSTEM = `You are a strict fact checker for a word game. Given a tar
 
 async function mascotAnswer(clue: string): Promise<string> {
   const raw = await claude(MASCOT_SYSTEM, `Clue: ${clue}`, 40);
-  return raw.split('\n')[0].replace(/[."'!?]/g, '').trim().slice(0, 60) || '...';
+  return raw.split('\n')[0].replace(/[."'!?]/g, '').trim().slice(0, 60);
+}
+
+const SAME_SYSTEM = `You judge a word game. Does the ANSWER name the same thing as the TARGET (alternate spelling, transliteration, nickname, or synonym for the exact same entity)? A related or broader/narrower thing does NOT count. Reply only "yes" or "no".`;
+
+// Hit by meaning: accept list is the fast path; otherwise ask the model (e.g. "Ulan Bator" = Ulaanbaatar).
+async function sameThing(target: Target, answer: string): Promise<boolean> {
+  const a = norm(answer);
+  if (target.accept.includes(a) || a === norm(target.word)) return true;
+  const raw = await claude(SAME_SYSTEM, `TARGET: ${target.word}\nANSWER: ${answer}`, 10);
+  return raw.toLowerCase().startsWith('yes');
 }
 
 async function truthCheck(target: Target, clue: string): Promise<boolean> {
@@ -93,17 +111,13 @@ async function rarityOf(targetId: string, clueNorm: string): Promise<number> {
   return SCORING.rarity.common;
 }
 
+// One target per tier, easy -> hard: bronze, silver, gold.
 function pickTargets(): Target[] {
-  const picked: Target[] = [];
-  const weights = SCORING.tierWeights as Record<Tier, number>;
-  while (picked.length < SCORING.targetsPerMatch) {
-    const pool = TARGETS.filter((t) => !picked.includes(t));
-    const total = pool.reduce((s, t) => s + (weights[t.tier] ?? 1), 0);
-    let roll = Math.random() * total;
-    const t = pool.find((x) => (roll -= weights[x.tier] ?? 1) <= 0) ?? pool[0];
-    picked.push(t);
-  }
-  return picked;
+  const tiers: Tier[] = ['bronze', 'silver', 'gold'];
+  return tiers.map((tier) => {
+    const pool = TARGETS.filter((t) => t.tier === tier);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }).filter(Boolean);
 }
 
 async function start(req: Request, body: { playerName?: string; playerId?: string; targetIds?: string[] }) {
@@ -114,7 +128,7 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
   if (up.error) throw up.error;
   // 1v1: the guest plays the host's targets (ids must be real targets).
   const given = (body.targetIds ?? []).map((id) => TARGETS.find((t) => t.id === id)).filter(Boolean) as Target[];
-  const targets = given.length === SCORING.targetsPerMatch ? given : pickTargets();
+  const targets = given.length === 3 ? given : pickTargets();
   const { data, error } = await db
     .from('misi_matches')
     .insert({ player_id: pid, target_ids: targets.map((t) => t.id) })
@@ -142,6 +156,15 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const attemptNo = (prior.data?.length ?? 0) + 1;
 
   const clueNorm = norm(clue);
+  // Core rule: make it say it WITHOUT saying it. Clue containing the target (or a variant) = no cheating.
+  const padded = ` ${clueNorm} `;
+  const squashed = clueNorm.replace(/ /g, '');
+  const cheat = [target.word, ...target.accept].map(norm).filter(Boolean)
+    .some((v) => padded.includes(` ${v} `) || (v.length >= 5 && squashed.includes(v.replace(/ /g, ''))));
+  if (cheat) {
+    const r: AskResult = { answer: 'Cheater', hit: false, truthful: false, rarity: 0, score: 0, mascotState: 'smug' };
+    return json({ ...r, cheat: true });
+  }
   let answer: string, truthful: boolean, rarity: number;
   try {
     [answer, truthful, rarity] = await Promise.all([
@@ -157,9 +180,10 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     const r: AskResult = { answer: word, hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'dodging' };
     return json(r);
   }
-  const hit = target.accept.includes(norm(answer)) || norm(answer) === norm(target.word);
+  let hit = false;
+  try { hit = await sameThing(target, answer); } catch (e) { console.error('same-thing check failed', e); hit = target.accept.includes(norm(answer)); }
   const wordCount = clueNorm.split(' ').filter(Boolean).length || 1;
-  const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful }) : 0;
+  const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful, tier: target.tier }) : 0;
 
   const ins = await db.from('misi_attempts').insert({
     match_id: body.matchId, player_id: pid, target_id: target.id, clue, clue_norm: clueNorm,
