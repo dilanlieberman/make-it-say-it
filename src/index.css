@@ -95,3 +95,4 @@ button, input { font: inherit; }
 @keyframes dodge { 50% { transform: translateX(-40px) rotate(-15deg); } }
 @keyframes boom { 50% { transform: scale(1.8); } 100% { transform: scale(2.4); opacity: 0; } }
 .board-big p { font-size: 3vw; }
+.howto { text-align: center; color: var(--muted); font-size: 15px; margin: 0; } .howto b { color: var(--text); }

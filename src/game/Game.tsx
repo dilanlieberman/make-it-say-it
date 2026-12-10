@@ -28,10 +28,18 @@ export function Game() {
   const inputRef = useRef<HTMLInputElement>(null);
   const roundOver = useRef(false);
   const roundRef = useRef(0);
+  const [loadError, setLoadError] = useState(false);
 
   const start = useCallback(async () => {
     setPhase('loading');
-    const m = await api.startMatch(localStorage.getItem(NAME_KEY) || 'Player');
+    setLoadError(false);
+    let m;
+    try {
+      m = await api.startMatch(localStorage.getItem(NAME_KEY) || 'Player');
+    } catch {
+      setLoadError(true); // shown as a retry button
+      return;
+    }
     setMatchId(m.matchId);
     setTargets(m.targets.slice(0, ROUNDS));
     setRound(0);
@@ -112,7 +120,9 @@ export function Game() {
   }
 
   if (phase === 'loading' || !targets.length) {
-    return <div className="screen center"><MascotView state="thinking" size={140} /><p className="muted">Loading match…</p></div>;
+    return <div className="screen center"><MascotView state={loadError ? 'smug' : 'thinking'} size={140} />{loadError
+      ? <><p className="muted">Couldn't reach the mascot.</p><button className="primary" onClick={start}>Try again</button></>
+      : <p className="muted">Loading match…</p>}</div>;
   }
 
   if (phase === 'done') {
@@ -144,6 +154,10 @@ export function Game() {
         <MascotView state={mascot} line={line} size={180} />
         {pop !== null && <div className="pop">+{pop}</div>}
       </div>
+
+      {round === 0 && attempts.length === 0 && mascot === 'idle' && (
+        <p className="howto">Give a clue. The mascot answers in <b>one word</b>. Vague clue? It dodges. Get it to say the word.</p>
+      )}
 
       <ul className="attempts">
         {attempts.map((a, i) => (
