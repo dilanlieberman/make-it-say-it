@@ -1,8 +1,7 @@
 // Visible Supabase Auth with zero friction: every player is already an (anonymous) Supabase Auth user.
-// Typing an email attaches it to that same user right away; no inbox step, no sign out.
+// Typing an email saves it on that player right away; no inbox step, no confirmation email, no sign out.
 import { useEffect, useState } from 'react';
-import { supabase } from '../lib/api';
-import { api } from './deps';
+import { setEmail as saveEmail, supabase } from '../lib/api';
 import { useMe } from './session';
 
 const EMAIL_KEY = 'misi_email';
@@ -26,13 +25,12 @@ export function useAuth(): AuthState {
   return { uid, email: localStorage.getItem(EMAIL_KEY) || authEmail };
 }
 
-// Attach an email to the current auth user: shown instantly, synced in the background
+// Save the player's email: shown instantly
 export async function setEmail(email: string): Promise<void> {
-  await api.setEmail?.(email); // backend: own row, unique; throws 'email taken'
+  // Stored on the player's own row, keyed by their Supabase Auth uid (JWT). No auth email is sent.
+  await saveEmail(email);
   localStorage.setItem(EMAIL_KEY, email);
   listeners.forEach((l) => l());
-  // Also put it on the Supabase Auth user. Don't wait on confirmation; rate limits etc. are fine to ignore
-  supabase?.auth.updateUser({ email }).catch(() => {});
 }
 
 // Header chip: "🔒 Signed in · guest" → tap for a tiny popover
@@ -62,7 +60,7 @@ function AuthPopover({ auth, name, onClose }: { auth: AuthState; name: string | 
     try { await setEmail(v); onClose(); }
     catch (x) {
       const m = x instanceof Error ? x.message : '';
-      setErr(/taken/i.test(m) ? 'That email is already used.' : /invalid/i.test(m) ? 'That email doesn’t look right.' : /sign in/i.test(m) ? 'Still connecting. Try again in a second.' : 'Couldn’t save it. Try again.');
+      setErr(/taken/i.test(m) ? 'That email is already used.' : /invalid/i.test(m) ? 'Check that email.' : /sign in/i.test(m) ? 'Still connecting. Try again in a second.' : 'Couldn’t save it. Try again.');
     }
     finally { setBusy(false); }
   }
