@@ -91,6 +91,13 @@ async function real_claimName(name: string): Promise<void> {
   await call<{ ok: boolean }>({ action: 'claim', name });
 }
 
+// Store the player's email on their own row (needs a real anon-auth session). Throws Error('email taken' | 'invalid email').
+async function real_setEmail(email: string): Promise<void> {
+  await call<{ ok: boolean }>({ action: 'email', email });
+}
+async function mock_setEmail(_email: string) {}
+export const setEmail = USE_MOCK ? mock_setEmail : real_setEmail;
+
 let mockName: string | null = null;
 async function mock_signIn() { return { uid: 'mock-uid', name: mockName }; }
 async function mock_claimName(name: string) { mockName = name; }

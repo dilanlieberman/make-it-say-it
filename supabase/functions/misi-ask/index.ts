@@ -367,6 +367,20 @@ async function claim(req: Request, body: { name?: string; playerId?: string }) {
   return json({ ok: true });
 }
 
+// Attach an email to the signed-in player's own row. Requires the user's JWT (no client-made ids).
+async function setEmailAction(req: Request, body: { email?: string }) {
+  const token = req.headers.get('Authorization')?.replace('Bearer ', '') ?? '';
+  if (jwtRole(token) !== 'authenticated') return json({ error: 'sign in first' }, 401);
+  const { data: u } = await db.auth.getUser(token);
+  if (!u.user) return json({ error: 'sign in first' }, 401);
+  const email = (body.email ?? '').trim().toLowerCase();
+  if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'invalid email' }, 400);
+  await db.from('misi_players').upsert({ id: u.user.id, name: 'Player' }, { onConflict: 'id', ignoreDuplicates: true });
+  const { error } = await db.from('misi_players').update({ email }).eq('id', u.user.id);
+  if (error) return error.code === '23505' ? json({ error: 'email taken' }, 409) : (() => { throw error; })();
+  return json({ ok: true });
+}
+
 async function whoami(req: Request, body: { playerId?: string }) {
   const pid = await playerId(req, body.playerId);
   if (!pid) return json({ uid: null, name: null });
@@ -423,6 +437,7 @@ Deno.serve(async (req) => {
     if (body.action === 'start') return await start(req, body);
     if (body.action === 'card') return await card(req, body);
     if (body.action === 'claim') return await claim(req, body);
+    if (body.action === 'email') return await setEmailAction(req, body);
     if (body.action === 'whoami') return await whoami(req, body);
     if (body.action === 'finish') return await finish(req, body);
     return await ask(req, body);
