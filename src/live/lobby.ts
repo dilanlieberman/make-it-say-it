@@ -17,7 +17,7 @@ const FALLBACK_MS = 2000;      // Dilan's rule: no human within ~2 s -> bot
 const START_TIMEOUT_MS = 8000; // joiner gave 'accept' but no 'start' arrived -> bot (covers host's cold start; placeholder, tune live)
 
 export type LobbyStatus = 'idle' | 'queue' | 'playing';
-export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number; at: number }
+export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number; at: number; dev?: boolean }
 export interface LiveSetup {
   liveId: string;
   matchId: string;
@@ -43,11 +43,19 @@ function set(patch: Partial<LobbyState>) {
 }
 
 let channel: RealtimeChannel | null = null;
-const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 1000, status: 'idle', since: 0, at: Date.now() };
+// Test tabs (localhost, previews) are tagged dev and only ever see / pair with other dev tabs,
+// so they never show up as "online" for real players or get matched with them.
+const PROD_HOST = 'make-it-say-it-tau.vercel.app';
+const DEV = typeof location !== 'undefined' && location.hostname !== PROD_HOST;
+const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 1000, status: 'idle', since: 0, at: Date.now(), dev: DEV };
 // Merged view of everyone: presence is the source of who's online, but it lags ~1.5 s,
 // so status changes are also broadcast ('status') and the newest `at` wins.
-const known = new Map<string, LobbyPlayer & { seen: number }>();
-const STALE_MS = 5000; // broadcast-only entries not (yet) in presence are dropped after this
+// seen = any sign of life (presence or broadcast); heard = last 'status' broadcast (the heartbeat).
+const known = new Map<string, LobbyPlayer & { seen: number; heard: number }>();
+const STALE_MS = 5000;       // broadcast-only entries not (yet) in presence are dropped after this
+const HEARTBEAT_MS = 4000;   // while searching, re-broadcast my status this often (placeholder, tune live)
+const FRESH_MS = 10000;      // only pair with queued players heard from within this window (placeholder, tune live)
+let heartbeat: ReturnType<typeof setInterval> | undefined;
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
 let startTimer: ReturnType<typeof setTimeout> | undefined;
 let invitedTo: string | null = null;  // creator: who I invited
@@ -61,19 +69,29 @@ function track() {
     send('status', { ...meta });
   }
 }
-function upsert(p: LobbyPlayer) {
+function upsert(p: LobbyPlayer, viaBroadcast = false) {
+  const now = Date.now();
   const cur = known.get(p.lid);
-  if (!cur || p.at >= cur.at) known.set(p.lid, { ...p, seen: Date.now() });
-  else cur.seen = Date.now();
+  const heard = viaBroadcast || p.lid === lobbyId ? now : cur?.heard ?? 0;
+  if (!cur || p.at >= cur.at) known.set(p.lid, { ...p, seen: now, heard });
+  else { cur.seen = now; cur.heard = heard; }
 }
+// Same world as me only (prod vs dev tabs).
+const sameWorld = (p: LobbyPlayer) => !!p.dev === DEV;
 function refresh() {
-  const players = [...known.values()].map(({ seen: _s, ...p }) => p);
+  const players = [...known.values()].filter(sameWorld).map(({ seen: _s, heard: _h, ...p }) => p);
   set({ players, online: players.length });
   tryPair();
+}
+// Pairable = same world, queued, and heard from recently (ghost/left-open tabs never match).
+function pairable(): LobbyPlayer[] {
+  const now = Date.now();
+  return [...known.values()].filter((p) => sameWorld(p) && p.status === 'queue' && (p.lid === lobbyId || now - p.heard <= FRESH_MS));
 }
 function clearTimers() {
   clearTimeout(fallbackTimer);
   clearTimeout(startTimer);
+  clearInterval(heartbeat);
 }
 function send(event: string, payload: Record<string, unknown>) {
   void channel?.send({ type: 'broadcast', event, payload: { ...payload, from: lobbyId } });
@@ -84,7 +102,7 @@ function syncPresence() {
   const ps = channel.presenceState<LobbyPlayer>();
   const inPresence = new Set<string>();
   for (const metas of Object.values(ps)) {
-    for (const m of metas) if (m?.lid) { inPresence.add(m.lid); upsert({ lid: m.lid, name: m.name, rating: m.rating, status: m.status, since: m.since, at: m.at ?? 0 }); }
+    for (const m of metas) if (m?.lid) { inPresence.add(m.lid); upsert({ lid: m.lid, name: m.name, rating: m.rating, status: m.status, since: m.since, at: m.at ?? 0, dev: m.dev }); }
   }
   const now = Date.now();
   for (const [lid, p] of known) if (!inPresence.has(lid) && lid !== lobbyId && now - p.seen > STALE_MS) known.delete(lid);
@@ -112,7 +130,7 @@ function partnerOf(me: string, players: LobbyPlayer[]): LobbyPlayer | null {
 
 function tryPair() {
   if (state.phase !== 'searching') return;
-  const partner = partnerOf(lobbyId, state.players);
+  const partner = partnerOf(lobbyId, pairable());
   if (!partner || lobbyId > partner.lid || invitedTo === partner.lid) return;
   invitedTo = partner.lid;
   send('invite', { to: partner.lid });
@@ -178,13 +196,14 @@ function connect() {
     .on('broadcast', { event: 'status' }, ({ payload }) => {
       const p = payload as LobbyPlayer;
       const isNewQueue = p.status === 'queue' && known.get(p.lid)?.status !== 'queue';
-      upsert(p);
+      upsert(p, true);
       // A newcomer joined the queue: tell them about me right away (presence would take ~1.5 s).
-      if (isNewQueue && meta.status === 'queue') send('status', { ...meta });
+      if (isNewQueue && sameWorld(p) && meta.status === 'queue') send('status', { ...meta });
       refresh();
     })
     .on('broadcast', { event: 'invite' }, ({ payload }) => {
       if (payload.to !== lobbyId || state.phase !== 'searching') return;
+      if (!pairable().some((p) => p.lid === payload.from)) return; // stale or other-world inviter
       clearTimers();
       acceptedFrom = payload.from;
       meta.status = 'playing'; // out of the queue so nobody else pairs with me
@@ -229,6 +248,7 @@ function play() {
   track();
   set({ phase: 'searching', live: null });
   fallbackTimer = setTimeout(() => { if (state.phase === 'searching') goBot(); }, FALLBACK_MS);
+  heartbeat = setInterval(() => { if (state.phase === 'searching') track(); }, HEARTBEAT_MS);
   tryPair();
 }
 
