@@ -1,0 +1,228 @@
+// Live lobby (owner: live session). One shared Realtime presence channel `misi-lobby`
+// for the whole tab (module singleton), read through useLobby().
+//
+// Flow (zero waiting): play() -> presence status 'queue' -> every presence sync, all queued
+// clients compute the SAME greedy nearest-rating pairing -> the lower lobbyId of a pair
+// sends 'invite' -> the other replies 'accept' -> creator starts a match via the backend,
+// writes misi_live_matches (RPC) and sends 'start' -> joiner joins it (RPC, same targets).
+// If nothing is agreed within FALLBACK_MS, the player gets the mascot bot instead.
+import { useSyncExternalStore } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { getLeaderboard, startMatch, supabase } from '../lib/api';
+import type { Target } from '../types';
+import { lobbyId, playerId, playerName } from './identity';
+
+const FALLBACK_MS = 2000;      // Dilan's rule: no human within ~2 s -> bot
+const START_TIMEOUT_MS = 3500; // joiner gave 'accept' but no 'start' arrived -> bot (placeholder, tune live)
+
+export type LobbyStatus = 'idle' | 'queue' | 'playing';
+export interface LobbyPlayer { lid: string; name: string; rating: number; status: LobbyStatus; since: number }
+export interface LiveSetup {
+  liveId: string;
+  matchId: string;
+  targets: Target[];
+  role: 'a' | 'b';
+  opponent: { lid: string; name: string; rating: number };
+}
+export type Phase = 'offline' | 'idle' | 'searching' | 'pairing' | 'live' | 'bot';
+export interface LobbyState {
+  connected: boolean;
+  online: number;          // distinct players in the lobby, including me
+  players: LobbyPlayer[];
+  me: string;              // my lobbyId
+  phase: Phase;
+  live: LiveSetup | null;  // set when phase === 'live'
+}
+
+let state: LobbyState = { connected: false, online: 0, players: [], me: lobbyId, phase: supabase ? 'idle' : 'offline', live: null };
+const listeners = new Set<() => void>();
+function set(patch: Partial<LobbyState>) {
+  state = { ...state, ...patch };
+  listeners.forEach((l) => l());
+}
+
+let channel: RealtimeChannel | null = null;
+const meta: LobbyPlayer = { lid: lobbyId, name: playerName(), rating: 0, status: 'idle', since: 0 };
+let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+let startTimer: ReturnType<typeof setTimeout> | undefined;
+let invitedTo: string | null = null;  // creator: who I invited
+let acceptedFrom: string | null = null; // joiner: whose invite I accepted
+
+function track() {
+  if (channel && state.connected) void channel.track({ ...meta });
+}
+function clearTimers() {
+  clearTimeout(fallbackTimer);
+  clearTimeout(startTimer);
+}
+function send(event: string, payload: Record<string, unknown>) {
+  void channel?.send({ type: 'broadcast', event, payload: { ...payload, from: lobbyId } });
+}
+
+function readPresence(): LobbyPlayer[] {
+  if (!channel) return [];
+  const ps = channel.presenceState<LobbyPlayer>();
+  // One entry per lobbyId (a key can hold several metas briefly; take the newest).
+  return Object.values(ps).map((metas) => metas[metas.length - 1]).filter((p): p is LobbyPlayer & { presence_ref: string } => !!p?.lid);
+}
+
+// Deterministic greedy pairing: oldest queued player takes the nearest rating
+// (ties: older, then lower lobbyId). Every client computes the same pairs.
+function partnerOf(me: string, players: LobbyPlayer[]): LobbyPlayer | null {
+  const q = players.filter((p) => p.status === 'queue').sort((a, b) => a.since - b.since || a.lid.localeCompare(b.lid));
+  const used = new Set<string>();
+  for (const p of q) {
+    if (used.has(p.lid)) continue;
+    let best: LobbyPlayer | null = null;
+    for (const o of q) {
+      if (o.lid === p.lid || used.has(o.lid)) continue;
+      if (!best || Math.abs(o.rating - p.rating) < Math.abs(best.rating - p.rating)) best = o;
+    }
+    if (!best) break;
+    used.add(p.lid); used.add(best.lid);
+    if (p.lid === me) return best;
+    if (best.lid === me) return p;
+  }
+  return null;
+}
+
+function tryPair() {
+  if (state.phase !== 'searching') return;
+  const partner = partnerOf(lobbyId, state.players);
+  if (!partner || lobbyId > partner.lid || invitedTo === partner.lid) return;
+  invitedTo = partner.lid;
+  send('invite', { to: partner.lid });
+}
+
+function goBot() {
+  clearTimers();
+  invitedTo = acceptedFrom = null;
+  meta.status = 'playing';
+  track();
+  set({ phase: 'bot', live: null });
+}
+
+function opponentInfo(lid: string) {
+  const p = state.players.find((x) => x.lid === lid);
+  return { lid, name: p?.name ?? 'Opponent', rating: p?.rating ?? 0 };
+}
+
+// Creator: the invited player accepted -> start a real match, register it as live, tell them.
+async function create(opp: string) {
+  try {
+    const m = await startMatch(playerName());
+    const { data: liveId, error } = await supabase!.rpc('misi_live_create', {
+      p_me: await playerId(),
+      p_match: m.matchId,
+      p_targets: m.targets,
+    });
+    if (error || !liveId) throw error ?? new Error('no live id');
+    if (state.phase !== 'pairing') return; // gave up meanwhile
+    clearTimers();
+    send('start', { to: opp, liveId });
+    set({ phase: 'live', live: { liveId: liveId as string, matchId: m.matchId, targets: m.targets, role: 'a', opponent: opponentInfo(opp) } });
+  } catch (e) {
+    console.warn('[live] create failed, bot instead', e);
+    if (state.phase === 'pairing') goBot();
+  }
+}
+
+// Joiner: creator says the live match exists -> get my own match row with the same targets.
+async function join(opp: string, liveId: string) {
+  try {
+    const { data, error } = await supabase!.rpc('misi_live_join', {
+      p_live: liveId,
+      p_me: await playerId(),
+      p_name: playerName(),
+    });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row) throw error ?? new Error('join failed');
+    if (state.phase !== 'pairing') return;
+    clearTimers();
+    set({ phase: 'live', live: { liveId, matchId: row.match_id, targets: row.targets as Target[], role: 'b', opponent: opponentInfo(opp) } });
+  } catch (e) {
+    console.warn('[live] join failed, bot instead', e);
+    if (state.phase === 'pairing') goBot();
+  }
+}
+
+function connect() {
+  if (channel || !supabase) return;
+  channel = supabase.channel('misi-lobby', { config: { presence: { key: lobbyId }, broadcast: { self: false } } });
+  channel
+    .on('presence', { event: 'sync' }, () => {
+      const players = readPresence();
+      set({ players, online: players.length });
+      tryPair();
+    })
+    .on('broadcast', { event: 'invite' }, ({ payload }) => {
+      if (payload.to !== lobbyId || state.phase !== 'searching') return;
+      clearTimers();
+      acceptedFrom = payload.from;
+      meta.status = 'playing'; // out of the queue so nobody else pairs with me
+      track();
+      set({ phase: 'pairing' });
+      send('accept', { to: payload.from });
+      startTimer = setTimeout(goBot, START_TIMEOUT_MS);
+    })
+    .on('broadcast', { event: 'accept' }, ({ payload }) => {
+      if (payload.to !== lobbyId || state.phase !== 'searching' || invitedTo !== payload.from) return;
+      clearTimers();
+      meta.status = 'playing';
+      track();
+      set({ phase: 'pairing' });
+      void create(payload.from);
+    })
+    .on('broadcast', { event: 'start' }, ({ payload }) => {
+      if (payload.to !== lobbyId || state.phase !== 'pairing' || acceptedFrom !== payload.from) return;
+      void join(payload.from, payload.liveId);
+    })
+    .subscribe((s) => {
+      if (s === 'SUBSCRIBED') { set({ connected: true }); track(); }
+      if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') set({ connected: false });
+    });
+
+  // Rating = all-time leaderboard total for my saved name (0 if new). Used for nearest-rank pairing.
+  getLeaderboard(200)
+    .then((rows) => {
+      const mine = rows.find((r) => r.name === meta.name);
+      if (mine) { meta.rating = mine.total; track(); }
+    })
+    .catch(() => {});
+}
+
+/** Join the queue. Resolves to a human match or the bot within ~2 s. */
+function play() {
+  clearTimers();
+  invitedTo = acceptedFrom = null;
+  meta.name = playerName();
+  if (!channel || !state.connected) { goBot(); return; }
+  meta.status = 'queue';
+  meta.since = Date.now();
+  track();
+  set({ phase: 'searching', live: null });
+  fallbackTimer = setTimeout(() => { if (state.phase === 'searching') goBot(); }, FALLBACK_MS);
+  tryPair();
+}
+
+/** Back to idle (still online in the lobby). */
+function leave() {
+  clearTimers();
+  invitedTo = acceptedFrom = null;
+  meta.status = 'idle';
+  track();
+  set({ phase: supabase ? 'idle' : 'offline', live: null });
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  connect();
+  return () => { listeners.delete(l); };
+}
+const snapshot = () => state;
+
+/** Lobby hook: `online` count, players, current phase, and play()/leave(). */
+export function useLobby() {
+  const s = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return { ...s, play, leave };
+}

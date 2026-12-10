@@ -1,0 +1,17 @@
+/* Live 1v1 (owner: live session). Uses the game's CSS variables. */
+.live-finding { font-size: 20px; font-weight: 800; margin: 4px 0 0; }
+.live-vs { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px; transition: box-shadow .3s, border-color .3s; }
+.live-vs.flash { border-color: var(--green); box-shadow: 0 0 24px var(--green); }
+.live-side { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.live-side.right { align-items: flex-end; text-align: right; }
+.live-name { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.live-score { font-size: 24px; font-weight: 900; color: var(--green); font-variant-numeric: tabular-nums; line-height: 1; }
+.live-tag { font-size: 12px; font-weight: 800; color: var(--green); text-transform: uppercase; letter-spacing: .04em; animation: fade .2s; }
+.live-tag.dim { color: var(--muted); font-weight: 600; text-transform: none; }
+.live-tag.gone { color: var(--red); }
+.live-vs-word { font-weight: 900; color: var(--muted); font-size: 13px; }
+.live-verdict { font-size: 44px; font-weight: 900; margin: 6px 0; color: var(--green); }
+.live-final { display: flex; gap: 32px; justify-content: center; margin-bottom: 8px; }
+.live-final div { display: flex; flex-direction: column; align-items: center; }
+.live-final b { font-size: 32px; font-variant-numeric: tabular-nums; }
+.live-link { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 15px; margin-top: 6px; }
