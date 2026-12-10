@@ -133,9 +133,18 @@ function parseJson<T>(raw: string): T | null {
   try { return m ? JSON.parse(m[0]) as T : null; } catch { return null; }
 }
 
-async function candidatesFor(clue: string, level: MascotLevel, retry = true): Promise<Cand[]> {
+type Turn = { clue: string; answer: string };
+
+// The user message: the new clue alone, or (attempt 2+) the earlier missed clues + answers so context builds up.
+function cluePrompt(clue: string, history: Turn[]): string {
+  if (!history.length) return `Clue: ${clue}`;
+  const lines = history.map((h, i) => `${i + 1}. "${h.clue}" -> you said "${h.answer}"`).join('\n');
+  return `Earlier clues for this SAME word, all missed:\n${lines}\nNew clue: ${clue}\nThe new clue adds to the earlier ones. Answer what ALL the clues together point to. Never repeat an answer you already gave.`;
+}
+
+async function candidatesFor(clue: string, level: MascotLevel, history: Turn[] = [], retry = true): Promise<Cand[]> {
   // The rank's mascot level shapes which answers come first (friendly = everyday word first).
-  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, `Clue: ${clue}`, 110, 'candidates');
+  const raw = await claude(`${CANDIDATES_SYSTEM}\nOrdering rule: ${MASCOT_LEVELS[level]}`, cluePrompt(clue, history), 110, 'candidates');
   const list = parseJson<{ candidates?: unknown }>(raw)?.candidates;
   // Valid JSON with no candidates = clue too vague to answer: a normal miss, not an outage.
   if (Array.isArray(list) && list.length === 0) return [];
@@ -144,10 +153,13 @@ async function candidatesFor(clue: string, level: MascotLevel, retry = true): Pr
     .map((c) => ({ ...c, a: c.a.replace(/[."!?]/g, '').trim().slice(0, 60) }))
     .filter((c) => c.a !== '');
   if (!out.length) {
-    if (retry) return candidatesFor(clue, level, false); // Haiku occasionally replies in prose
+    if (retry) return candidatesFor(clue, level, history, false); // Haiku occasionally replies in prose
     throw new Error(`no candidates: ${raw.slice(0, 200)}`);
   }
-  return out.slice(0, 5);
+  // Never repeat an answer already given for this target (server-side guarantee, not just the prompt).
+  const said = new Set(history.map((h) => squash(h.answer)));
+  const fresh = out.filter((c) => !said.has(squash(c.a)));
+  return (fresh.length ? fresh : out).slice(0, 5);
 }
 
 const squash = (s: string) => norm(s).replace(/ /g, '');
@@ -299,15 +311,17 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
     if (!pid) return { error: json({ error: 'bad input' }, 400) };
     const [{ data: match }, prior] = await Promise.all([
       db.from('misi_matches').select('player_id, target_ids, finished').eq('id', body.matchId).single(),
-      db.from('misi_attempts').select('hit, cheat, timed_out').eq('match_id', body.matchId).eq('target_id', target.id),
+      db.from('misi_attempts').select('hit, cheat, timed_out, clue, answer, created_at').eq('match_id', body.matchId).eq('target_id', target.id).order('created_at', { ascending: true }),
     ]);
     if (!match || match.player_id !== pid) return { error: json({ error: 'not your match' }, 403) };
     if (match.finished) return { error: json({ error: 'match finished' }, 409) };
     if (!match.target_ids.includes(target.id)) return { error: json({ error: 'target not in match' }, 400) };
     if (prior.data?.some((a) => a.hit)) return { error: json({ error: 'already solved' }, 409) };
     // Attempt number is counted on the server (cheats/timeouts don't count); client's `attempt` is ignored.
-    const real = (prior.data ?? []).filter((a) => !a.cheat && !a.timed_out).length;
-    return { pid, attemptNo: real + 1 };
+    const real = (prior.data ?? []).filter((a) => !a.cheat && !a.timed_out);
+    // Earlier missed clues on this same target: the mascot builds context from them.
+    const history = real.map((a) => ({ clue: a.clue as string, answer: a.answer as string }));
+    return { pid, attemptNo: real.length + 1, history };
   };
 
   // Core rule: make it say it WITHOUT saying it. Only the target word itself (ignoring spaces/punctuation) is cheating;
@@ -332,15 +346,16 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const timed = <T>(k: string, p: Promise<T>) => p.finally(() => { ms[k] = Date.now() - t0; });
   const levelP = db.from('misi_matches').select('mascot_level').eq('id', body.matchId).maybeSingle()
     .then(({ data }) => ((data?.mascot_level ?? 'tough') as MascotLevel)).catch(() => 'tough' as MascotLevel);
-  const candsP = timed('model', levelP.then((level) => candidatesFor(clue, level)));
+  // Candidates need the earlier clues (from validate) and the mascot level; truth + rarity start right away.
+  const checkP = timed('db_checks', validate());
+  const candsP = timed('model', Promise.all([levelP, checkP]).then(([level, v]) =>
+    candidatesFor(clue, level, 'history' in v ? v.history : [])));
   // A failed truth check must not sink the answer: treat it as truthful.
   const truthP = timed('truth', truthCheck(target, clue).catch(() => ({ truthful: true, reason: undefined as string | undefined })));
   const rarityP = timed('embed_rarity', embed(clue)
     .then(async (embedding) => ({ embedding, ...(await rarityOf(target.id, embedding)) }))
     .catch((e) => { console.error('vector rarity failed', e); return { embedding: null as number[] | null, rarity: SCORING.rarity.unique, similar: [] as string[] }; }));
   candsP.catch(() => {}); truthP.catch(() => {});
-  const checkP = timed('db_checks', validate());
-
   const check = await checkP;
   if ('error' in check) return check.error!;
   const { pid, attemptNo } = check as { pid: string; attemptNo: number };
