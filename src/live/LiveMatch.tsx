@@ -70,7 +70,7 @@ function BotGame({ onAgain, onExit }: { onAgain: () => void; onExit?: () => void
 }
 
 // finishMatch result; rating fields arrive once the backend returns them.
-type FinishResult = { total: number; rank: number; ratingBefore?: number; ratingAfter?: number; tier?: string; vs?: string };
+type FinishResult = { total: number; rank: number; ratingBefore?: number; ratingAfter?: number; ratingTier?: string; vs?: string };
 type Progress = { lid: string; name: string; round: number; total: number; landed: boolean; tries: number };
 type Attempt = { clue: string; answer: string; hit: boolean; score: number };
 
@@ -314,7 +314,7 @@ function LiveEnd({ matchId, total, opp, oppName, onAgain, onExit }: {
         <div><span className="muted small">You</span><b>{total}</b></div>
         {opp && <div><span className="muted small">{oppName ?? 'Opponent'}</span><b>{oppTotal}</b></div>}
       </div>
-      {delta !== null && <p className={`live-trophy ${delta >= 0 ? 'up' : 'down'}`}>{delta >= 0 ? '+' : ''}{delta} 🏆 <span className="muted small">{res!.ratingAfter}{res!.tier ? ` · ${res!.tier}` : ''}</span></p>}
+      {delta !== null && <p className={`live-trophy ${delta >= 0 ? 'up' : 'down'}`}>{delta >= 0 ? '+' : ''}{delta} 🏆 <span className="muted small">{res!.ratingAfter}{res!.ratingTier ? ` · ${res!.ratingTier}` : ''}</span></p>}
       {res && <p className="muted">Leaderboard rank #{res.rank}</p>}
       <button className="primary" onClick={onAgain}>Play live again</button>
       {onExit && <button className="live-link" onClick={onExit}>Back</button>}
