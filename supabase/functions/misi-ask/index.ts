@@ -31,14 +31,26 @@ async function playerId(req: Request, fallback?: string): Promise<string | null>
   return fallback && UUID.test(fallback) ? fallback : null;
 }
 
+// Workspace header only when the ANTHROPIC_WORKSPACE_ID secret is set.
+function anthropicHeaders(): Record<string, string> {
+  const h: Record<string, string> = {
+    'x-api-key': Deno.env.get('ANTHROPIC_API_KEY') ?? '',
+    'anthropic-version': '2023-06-01',
+    'content-type': 'application/json',
+  };
+  const ws = Deno.env.get('ANTHROPIC_WORKSPACE_ID');
+  if (ws) h['anthropic-workspace-id'] = ws;
+  return h;
+}
+
+// Fallback when the AI call fails: the round keeps going with a random wrong word.
+const FALLBACK_WORDS = ['banana', 'jupiter', 'paris', 'caesar', 'oxygen', 'everest', 'mars', 'london', 'penguin', 'volcano'];
+const fallbackWord = () => FALLBACK_WORDS[Math.floor(Math.random() * FALLBACK_WORDS.length)];
+
 async function claude(system: string, user: string, maxTokens: number): Promise<string> {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    headers: {
-      'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
+    headers: anthropicHeaders(),
     body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
   });
   if (!r.ok) throw new Error(`anthropic ${r.status}: ${await r.text()}`);
@@ -130,11 +142,21 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   const attemptNo = (prior.data?.length ?? 0) + 1;
 
   const clueNorm = norm(clue);
-  const [answer, truthful, rarity] = await Promise.all([
-    mascotAnswer(clue),
-    truthCheck(target, clue),
-    rarityOf(target.id, clueNorm),
-  ]);
+  let answer: string, truthful: boolean, rarity: number;
+  try {
+    [answer, truthful, rarity] = await Promise.all([
+      mascotAnswer(clue),
+      truthCheck(target, clue),
+      rarityOf(target.id, clueNorm),
+    ]);
+  } catch (e) {
+    // AI (or DB) down: answer with a wrong word, score nothing, and don't use up the attempt.
+    console.error('misi-ask AI fallback:', e);
+    let word = fallbackWord();
+    while (target.accept.includes(word)) word = fallbackWord();
+    const r: AskResult = { answer: word, hit: false, truthful: true, rarity: 0, score: 0, mascotState: 'dodging' };
+    return json(r);
+  }
   const hit = target.accept.includes(norm(answer)) || norm(answer) === norm(target.word);
   const wordCount = clueNorm.split(' ').filter(Boolean).length || 1;
   const score = hit ? scoreClue({ rarity, attempt: attemptNo, wordCount, truthful }) : 0;
