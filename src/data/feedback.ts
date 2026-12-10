@@ -50,7 +50,7 @@ export const LINES = {
   vsLastMatch: ['+{p} pts on your last match', '{p} pts better than last time'],
   // specific wins
   firstTry: ['First try: triple points!', 'One shot. ×3.'],
-  rareClue: ['Nobody asked it like that', 'Unique clue: max rarity!'],
+  rareClue: ['Unique: nobody said anything like it'],
   commonClue: ['Common clue. Find a rarer one'],
   shortClue: ['Short and deadly.', 'Few words, big points.'],
   // misses
