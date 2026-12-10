@@ -86,7 +86,8 @@ button, input { font: inherit; }
 .brand.big { font-size: 6vw; }
 .board-big h2 { font-size: 2vw; }
 .board-big li { font-size: 3.4vw; padding: 1.4vh 1vw; }
-.cta { font-size: 2vw; text-align: center; }
+.cta { font-size: 4.6vw; text-align: center; font-family: var(--game); color: var(--text); margin-top: auto; padding: 2vh 0; text-shadow: 0 4px 0 #000; }
+.cta b { color: var(--green); font-weight: 400; }
 
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } }
 @keyframes slam { from { transform: scale(1.4); opacity: 0; } }

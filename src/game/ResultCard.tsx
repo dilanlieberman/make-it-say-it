@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './deps';
 import { rarityInfo } from './Rarity';
+import { SITE_HOST, SITE_URL } from './site';
 import type { BestClue } from './Game';
 
 // Draws a 1080x1350 share card on a canvas → PNG → Supabase Storage (misi-cards/{uid}/{matchId}.png)
@@ -46,6 +47,8 @@ function drawCard(name: string, total: number, best: BestClue): Promise<Blob> {
     g.fillStyle = green; g.font = '800 40px system-ui, sans-serif';
     g.fillText(`${r.icon} ${r.label}`, W / 2, 1250);
   }
+  g.fillStyle = '#8f8f8f'; g.font = '600 32px system-ui, sans-serif';
+  g.fillText(`Play at ${SITE_HOST}`, W / 2, H - 30);
   return new Promise((res) => c.toBlob((b) => res(b!), 'image/png'));
 }
 
@@ -72,12 +75,12 @@ export function ResultCard({ matchId, name, total, best }: { matchId: string; na
 
   async function share() {
     if (!url) return;
-    const text = `I scored ${total} on Make It Say It`;
+    const text = `I scored ${total} on Make It Say It. Beat me:`;
     const file = blob ? new File([blob], 'make-it-say-it.png', { type: 'image/png' }) : null;
     try {
-      if (file && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text });
-      else if (navigator.share && url.startsWith('http')) await navigator.share({ text, url });
-      else { await navigator.clipboard?.writeText(url); alert('Card link copied!'); }
+      if (file && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: `${text} ${SITE_URL}` });
+      else if (navigator.share) await navigator.share({ text, url: SITE_URL });
+      else { await navigator.clipboard?.writeText(`${text} ${SITE_URL}`); alert('Copied!'); }
     } catch { /* cancelled */ }
   }
 

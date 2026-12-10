@@ -4,6 +4,7 @@ import { Leaderboard } from './game/Leaderboard';
 import { useEffect, useState } from 'react';
 import { LiveMatch } from './live';
 import { startSession, useMe, usePresence } from './game/session';
+import { SITE_HOST } from './game/site';
 
 // ?screen=1 → projector leaderboard; ?board=1 → board tab; ?live=1 → live 1v1; ?play=1 → straight into a battle
 const params = new URLSearchParams(location.search);
@@ -33,7 +34,7 @@ export default function App() {
         <div className="brand big">Make It <span>Say It</span></div>
         <HeaderStatus />
         <Leaderboard big limit={10} />
-        <div className="muted cta">Play on your phone: {location.host}</div>
+        <div className="cta">Play at <b>{SITE_HOST}</b></div>
       </div>
     );
   }

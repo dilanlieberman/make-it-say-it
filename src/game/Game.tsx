@@ -5,6 +5,7 @@ import { RarityBadge, rarityInfo } from './Rarity';
 import { ResultCard } from './ResultCard';
 import { setMyName, useMe } from './session';
 import { recordMatch, recordRank } from './stats';
+import { SITE_URL } from './site';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
@@ -296,7 +297,7 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
 
   async function share() {
     const text = `I scored ${total} on Make It Say It. Can you make the mascot say it?`;
-    const url = location.origin + location.pathname;
+    const url = SITE_URL;
     if (navigator.share) { try { await navigator.share({ text, url }); } catch { /* cancelled */ } }
     else { await navigator.clipboard?.writeText(`${text} ${url}`); alert('Link copied!'); }
   }
