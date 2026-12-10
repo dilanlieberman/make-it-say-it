@@ -26,6 +26,7 @@ export interface AskResult {
   rarity: number;        // 10 | 60 | 100 style rarity points (placeholder)
   score: number;         // points for this attempt (0 if miss or untruthful)
   mascotState: MascotState;
+  similar?: string[];    // up to 3 past clues for this target that mean nearly the same (pgvector)
 }
 
 export interface LeaderboardRow {
@@ -33,4 +34,5 @@ export interface LeaderboardRow {
   total: number;
   matches: number;
   best: number;
+  cardUrl?: string;      // public URL of the latest result card in Storage
 }

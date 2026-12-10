@@ -36,7 +36,14 @@ ask(input: { targetId: string; clue: string; attempt: number; matchId: string })
 startMatch(playerName: string): Promise<{ matchId: string; targets: Target[] }>
 finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }>
 getLeaderboard(limit?: number): Promise<LeaderboardRow[]>
+// all-Supabase additions (C implements, B consumes)
+signIn(): Promise<{ uid: string; name: string | null }>          // anon auth
+claimName(name: string): Promise<void>                            // unique username -> misi_players
+uploadCard(matchId: string, png: Blob): Promise<string>           // Storage misi-cards/{uid}/{matchId}.png -> public URL
+subscribeLeaderboard(onChange: () => void): () => void            // Realtime, returns unsubscribe
+subscribeFeed(onEvent: (e: { name: string; clue: string; target: string; rarity: number }) => void): () => void
 ```
+Presence ("N playing now") and live 1v1 come from E: `import { LiveMatch, useLobby } from './live'`.
 Until the backend is live, `api.ts` exports a **mock** with the same signatures so B can build against it.
 
 ### Data (D) — `src/data/`
