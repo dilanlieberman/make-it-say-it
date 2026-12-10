@@ -32,7 +32,12 @@ function player(): Promise<string> {
 async function call<T>(body: Record<string, unknown>): Promise<T> {
   const playerId = await player();
   const { data, error } = await supabase!.functions.invoke('misi-ask', { body: { ...body, playerId } });
-  if (error) throw error;
+  if (error) {
+    // Non-2xx: read the server's { error } text (e.g. 'name taken') instead of the generic message.
+    const ctx = (error as { context?: Response }).context;
+    const msg = ctx && typeof ctx.json === 'function' ? (await ctx.json().catch(() => null))?.error : null;
+    throw new Error(msg || error.message);
+  }
   if (data?.error) throw new Error(data.error);
   return data as T;
 }
@@ -55,6 +60,25 @@ async function real_getLeaderboard(limit = 20): Promise<LeaderboardRow[]> {
   if (error) throw error;
   return (data ?? []) as LeaderboardRow[];
 }
+
+// ───────────── auth: anon sign-in + username ─────────────
+async function real_signIn(): Promise<{ uid: string; name: string | null }> {
+  await player();
+  const r = await call<{ uid: string; name: string | null }>({ action: 'whoami' });
+  return { uid: r.uid, name: r.name };
+}
+
+// Throws Error('name taken') if another player has it.
+async function real_claimName(name: string): Promise<void> {
+  await call<{ ok: boolean }>({ action: 'claim', name });
+}
+
+let mockName: string | null = null;
+async function mock_signIn() { return { uid: 'mock-uid', name: mockName }; }
+async function mock_claimName(name: string) { mockName = name; }
+
+export const signIn = USE_MOCK ? mock_signIn : real_signIn;
+export const claimName = USE_MOCK ? mock_claimName : real_claimName;
 
 export const ask = USE_MOCK ? mock_ask : real_ask;
 export const startMatch = USE_MOCK ? mock_startMatch : real_startMatch;

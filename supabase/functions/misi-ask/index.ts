@@ -134,7 +134,7 @@ async function start(req: Request, body: { playerName?: string; playerId?: strin
   const pid = await playerId(req, body.playerId);
   if (!pid) return json({ error: 'no player' }, 400);
   const name = (body.playerName ?? 'Player').trim().slice(0, 32) || 'Player';
-  const up = await db.from('misi_players').upsert({ id: pid, name });
+  const up = await db.from('misi_players').upsert({ id: pid, name }, { onConflict: 'id', ignoreDuplicates: true });
   if (up.error) throw up.error;
   // 1v1: the guest plays the host's targets (ids must be real targets).
   const given = (body.targetIds ?? []).map((id) => TARGETS.find((t) => t.id === id)).filter(Boolean) as Target[];
@@ -208,20 +208,45 @@ async function ask(req: Request, body: { targetId: string; clue: string; matchId
   return json(result);
 }
 
+// Claim a unique username for this player. Returns 409 if someone else has it.
+async function setUsername(pid: string, raw: string): Promise<'ok' | 'taken' | 'invalid'> {
+  const username = raw.trim().replace(/\s+/g, ' ').slice(0, 24);
+  if (!username) return 'invalid';
+  await db.from('misi_players').upsert({ id: pid, name: 'Player' }, { onConflict: 'id', ignoreDuplicates: true });
+  const { error } = await db.from('misi_players').update({ username }).eq('id', pid);
+  if (error) return error.code === '23505' ? 'taken' : (() => { throw error; })();
+  return 'ok';
+}
+
+async function claim(req: Request, body: { name?: string; playerId?: string }) {
+  const pid = await playerId(req, body.playerId);
+  if (!pid) return json({ error: 'no player' }, 400);
+  const r = await setUsername(pid, body.name ?? '');
+  if (r === 'taken') return json({ error: 'name taken' }, 409);
+  if (r === 'invalid') return json({ error: 'invalid name' }, 400);
+  return json({ ok: true });
+}
+
+async function whoami(req: Request, body: { playerId?: string }) {
+  const pid = await playerId(req, body.playerId);
+  if (!pid) return json({ uid: null, name: null });
+  const { data } = await db.from('misi_players').select('username').eq('id', pid).maybeSingle();
+  return json({ uid: pid, name: data?.username ?? null });
+}
+
 async function finish(req: Request, body: { matchId: string; playerId?: string; playerName?: string }) {
   const pid = await playerId(req, body.playerId);
   if (!pid || !UUID.test(body.matchId ?? '')) return json({ error: 'bad input' }, 400);
   const { data: match } = await db.from('misi_matches').select('player_id').eq('id', body.matchId).single();
   if (!match || match.player_id !== pid) return json({ error: 'not your match' }, 403);
-  const newName = body.playerName?.trim().slice(0, 32);
-  if (newName) await db.from('misi_players').update({ name: newName }).eq('id', pid);
+  if (body.playerName?.trim()) await setUsername(pid, body.playerName).catch((e) => console.error('username', e));
   const { data: rows } = await db.from('misi_attempts').select('score').eq('match_id', body.matchId);
   const total = (rows ?? []).reduce((s, r) => s + r.score, 0);
   await db.from('misi_matches').update({ total, finished: true, finished_at: new Date().toISOString() }).eq('id', body.matchId);
   // Rank = 1 + players whose all-time total beats this player's.
   const { data: board } = await db.from('misi_leaderboard').select('name, total');
-  const { data: me } = await db.from('misi_players').select('name').eq('id', pid).single();
-  const mine = board?.find((r) => r.name === me?.name)?.total ?? total;
+  const { data: me } = await db.from('misi_players').select('name, username').eq('id', pid).single();
+  const mine = board?.find((r) => r.name === (me?.username ?? me?.name))?.total ?? total;
   const rank = 1 + (board ?? []).filter((r) => r.total > mine).length;
   return json({ total, rank });
 }
@@ -231,6 +256,8 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json();
     if (body.action === 'start') return await start(req, body);
+    if (body.action === 'claim') return await claim(req, body);
+    if (body.action === 'whoami') return await whoami(req, body);
     if (body.action === 'finish') return await finish(req, body);
     return await ask(req, body);
   } catch (e) {
