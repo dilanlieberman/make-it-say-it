@@ -3,7 +3,7 @@
 // at the top). Humans only: no bot; the search screen offers the solo game instead. Every clue still goes through ask() in src/lib/api.ts.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { ask, finishMatch, supabase } from '../lib/api';
+import { ask, finishMatch, logTimeout, supabase } from '../lib/api';
 import { Mascot } from '../mascot/Mascot';
 import { SCORING } from '../data/scoring';
 import type { MascotState, Target } from '../types';
@@ -137,6 +137,8 @@ export function LiveGame(props: {
   const [flash, setFlash] = useState(false);
 
   const roundRef = useRef(0);
+  const matchIdRef = useRef(matchId); matchIdRef.current = matchId;
+  const targetsRef = useRef(targets); targetsRef.current = targets;
   const roundStart = useRef(Date.now());
   const me = useRef<Progress>({ lid: lobbyId, name: playerName(), round: 0, total: 0, landed: false, tries: 0 });
   const chan = useRef<RealtimeChannel | null>(null);
@@ -233,7 +235,12 @@ export function LiveGame(props: {
     const t = setInterval(() => {
       const left = Math.max(0, Math.ceil(ROUND_SECONDS - (Date.now() - roundStart.current) / 1000));
       setTimeLeft(left);
-      if (left <= 0) advance(roundRef.current + 1);
+      if (left <= 0) {
+        // My 45 s ran out without landing it: tell the backend (fire-and-forget, stats only).
+        const r = roundRef.current;
+        if (r < ROUNDS && !me.current.landed) logTimeout(matchIdRef.current, targetsRef.current[r].id).catch(() => {});
+        advance(r + 1);
+      }
     }, 250);
     return () => clearInterval(t);
   }, [done, advance]);
