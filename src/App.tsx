@@ -54,7 +54,11 @@ export default function App() {
 
   // First game ever → one-tap rules card first
   const battle = () => { setMatchKey((k) => k + 1); setView(rulesSeen() ? 'game' : 'rules'); };
-  const home = () => setView('home');
+  // Back home also drops ?room= / ?play= so a reload doesn't pull the player back in
+  const home = () => {
+    if (location.search && !params.get('screen')) history.replaceState(null, '', location.pathname);
+    setView('home');
+  };
 
   return (
     <div className="app">
