@@ -250,3 +250,14 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .h2-mini { flex: 1; font-family: var(--game); font-size: 17px; color: var(--text); background: #222; border: 3px solid #000; border-radius: 14px; box-shadow: inset 0 -3px 0 #111, 0 3px 0 #000; cursor: pointer; }
 .h2-qr { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); line-height: 1.15; }
 .h2-qr .qr { padding: 3px; border-width: 2px; border-radius: 8px; box-shadow: none; }
+
+/* One-tap rules card */
+.rules-card { min-height: 100dvh; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); cursor: pointer; animation: fadein .2s ease; }
+.rc-head { display: flex; align-items: center; gap: 10px; }
+.rc-head h1 { font-family: var(--game); font-weight: 400; font-size: 32px; margin: 0; color: var(--green); text-shadow: 0 3px 0 var(--green-dark); }
+.rc-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rc-lines li { display: flex; gap: 12px; align-items: center; background: #1a1a1a; border: 2px solid #000; box-shadow: 0 3px 0 #000; border-radius: 14px; padding: 10px 12px; font-size: 16px; line-height: 1.3; animation: reward .35s both; }
+.rc-lines li:nth-child(2) { animation-delay: .06s; } .rc-lines li:nth-child(3) { animation-delay: .12s; }
+.rc-lines li:nth-child(4) { animation-delay: .18s; } .rc-lines li:nth-child(5) { animation-delay: .24s; }
+.rc-n { font-family: var(--game); font-size: 22px; color: var(--gold); width: 22px; text-align: center; flex-shrink: 0; }
+.rc-go { margin-top: auto; max-height: 110px; }

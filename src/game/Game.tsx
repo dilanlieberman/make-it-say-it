@@ -226,7 +226,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       </div>
 
       {round === 0 && attempts.length === 0 && mascot === 'idle' && (
-        <p className="howto">Give a clue <b>without saying the word</b>. The mascot answers in <b>one word</b>. Vague clue? It dodges. The clock starts when you type.</p>
+        <p className="howto">Ask one question. <b>Don't say the word.</b> Clock starts when you type.</p>
       )}
 
       {hint && phase === 'playing' && <div className="hint" key={attempts.length}>{hint}</div>}

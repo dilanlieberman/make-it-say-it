@@ -1,5 +1,6 @@
 import { Game } from './game/Game';
 import { Home } from './game/Home';
+import { RulesCard, rulesSeen } from './game/RulesCard';
 import { Leaderboard } from './game/Leaderboard';
 import { useEffect, useState } from 'react';
 import { LiveMatch } from './live';
@@ -9,7 +10,7 @@ import { QR } from './game/QR';
 
 // ?screen=1 → projector leaderboard; ?board=1 → board tab; ?live=1 → live 1v1; ?play=1 → straight into a battle
 const params = new URLSearchParams(location.search);
-type View = 'home' | 'game' | 'board' | 'live';
+type View = 'home' | 'rules' | 'game' | 'board' | 'live';
 
 function HeaderStatus() {
   const me = useMe();
@@ -22,7 +23,7 @@ function HeaderStatus() {
   );
 }
 
-const initialView: View = params.get('live') ? 'live' : params.get('board') ? 'board' : params.get('play') ? 'game' : 'home';
+const initialView: View = params.get('live') ? 'live' : params.get('board') ? 'board' : params.get('play') ? (rulesSeen() ? 'game' : 'rules') : 'home';
 
 export default function App() {
   useEffect(() => { startSession(); }, []); // Auth: anonymous sign-in on load
@@ -46,12 +47,13 @@ export default function App() {
     );
   }
 
-  const battle = () => { setMatchKey((k) => k + 1); setView('game'); };
+  // First game ever → one-tap rules card first
+  const battle = () => { setMatchKey((k) => k + 1); setView(rulesSeen() ? 'game' : 'rules'); };
   const home = () => setView('home');
 
   return (
     <div className="app">
-      {view !== 'home' && <nav className="top">
+      {view !== 'home' && view !== 'rules' && <nav className="top">
         <div>
           <div className="brand" onClick={home}>Make It <span>Say It</span></div>
           <HeaderStatus />
@@ -60,6 +62,7 @@ export default function App() {
         {view === 'board' && <button className="link" onClick={home}>← Home</button>}
       </nav>}
       {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} onBoard={() => setView('board')} />}
+      {view === 'rules' && <RulesCard onGo={() => setView('game')} />}
       {view === 'game' && <Game key={matchKey} onHome={home} onLive={() => setView('live')} />}
       {view === 'board' && <div className="screen"><Leaderboard /></div>}
       {view === 'live' && <LiveMatch onExit={home} />}
