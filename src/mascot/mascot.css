@@ -1,0 +1,273 @@
+/* Mascot styles. All classes prefixed mm- so they never clash with the app. */
+.mm-root {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  user-select: none;
+}
+.mm-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mm-svg {
+  overflow: visible;
+  display: block;
+  filter: drop-shadow(0 0 calc(var(--mm-size) * 0.06) rgba(62, 207, 142, 0.35));
+}
+.mm-svg g {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Speech bubble */
+.mm-bubble {
+  position: relative;
+  margin-bottom: 10px;
+  padding: 8px 16px;
+  max-width: calc(var(--mm-size) * 1.6);
+  background: #fff;
+  color: #0b1410;
+  font-weight: 800;
+  font-size: calc(var(--mm-size) * 0.085 + 4px);
+  border-radius: 16px;
+  border: 3px solid #0b1410;
+  box-shadow: 0 4px 0 #3ecf8e;
+  text-align: center;
+  line-height: 1.2;
+  animation: mm-pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  z-index: 2;
+}
+.mm-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border-right: 3px solid #0b1410;
+  border-bottom: 3px solid #0b1410;
+  transform: translateX(-50%) rotate(45deg);
+}
+@keyframes mm-pop {
+  from { transform: scale(0.3); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* ---------- Idle: bob + blink ---------- */
+.mm-body {
+  animation: mm-bob 2.6s ease-in-out infinite;
+}
+@keyframes mm-bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-5px) rotate(1.5deg); }
+}
+.mm-eyes {
+  animation: mm-blink 4.2s infinite;
+}
+@keyframes mm-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.08); }
+}
+
+/* ---------- Talking: mouth flap + bounce ---------- */
+.mm-talking .mm-body {
+  animation: mm-talkbounce 0.32s ease-in-out infinite;
+}
+@keyframes mm-talkbounce {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-3px) scale(1.02, 0.98); }
+}
+.mm-mouth-talk {
+  animation: mm-flap 0.16s ease-in-out infinite alternate;
+}
+@keyframes mm-flap {
+  from { transform: scaleY(0.15) scaleX(1.15); }
+  to { transform: scaleY(1.2) scaleX(0.9); }
+}
+
+/* ---------- Thinking: tilt + dots ---------- */
+.mm-thinking .mm-body {
+  animation: mm-ponder 1.8s ease-in-out infinite;
+}
+@keyframes mm-ponder {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(-2deg) translateY(-3px); }
+}
+.mm-dots circle {
+  animation: mm-dot 1.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mm-dots circle:nth-child(2) { animation-delay: 0.2s; }
+.mm-dots circle:nth-child(3) { animation-delay: 0.4s; }
+@keyframes mm-dot {
+  0%, 100% { opacity: 0.25; transform: scale(0.7); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+/* ---------- Dodging: quick sidestep wiggle + sweat ---------- */
+.mm-dodging .mm-body {
+  animation: mm-dodge 0.9s cubic-bezier(0.3, 1.5, 0.5, 1) both, mm-bob 2.6s 0.9s ease-in-out infinite;
+}
+@keyframes mm-dodge {
+  0% { transform: translateX(0) rotate(0); }
+  25% { transform: translateX(-22px) rotate(-14deg); }
+  50% { transform: translateX(14px) rotate(9deg); }
+  75% { transform: translateX(-6px) rotate(-3deg); }
+  100% { transform: translateX(0) rotate(0); }
+}
+.mm-sweat {
+  animation: mm-sweat 1.4s ease-in infinite;
+}
+@keyframes mm-sweat {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(12px); opacity: 0; }
+}
+
+/* ---------- Smug: slow lean back ---------- */
+.mm-smug .mm-body {
+  animation: mm-smuglean 2.4s ease-in-out infinite;
+}
+@keyframes mm-smuglean {
+  0%, 100% { transform: rotate(8deg) translateY(0); }
+  50% { transform: rotate(11deg) translateY(-3px); }
+}
+.mm-smug .mm-eyes { animation: none; }
+
+/* ---------- Sad: droop + desaturate + tear ---------- */
+.mm-sad .mm-body {
+  animation: mm-droop 3s ease-in-out infinite;
+}
+@keyframes mm-droop {
+  0%, 100% { transform: translateY(6px) scale(1, 0.95) rotate(-3deg); }
+  50% { transform: translateY(8px) scale(1, 0.93) rotate(-4deg); }
+}
+.mm-sad .mm-bolt { filter: saturate(0.45) brightness(0.85); }
+.mm-tear {
+  animation: mm-tear 1.6s ease-in infinite;
+}
+@keyframes mm-tear {
+  0% { transform: translateY(0); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateY(26px); opacity: 0; }
+}
+
+/* ---------- Exploding: anticipation -> BOOM -> reform ---------- */
+/* Whole widget shakes (screen-shake feel). */
+.mm-exploding {
+  animation: mm-shake 0.55s 0.3s linear both;
+}
+@keyframes mm-shake {
+  0%, 100% { transform: translate(0, 0); }
+  10% { transform: translate(-9px, 5px) rotate(-1deg); }
+  20% { transform: translate(8px, -7px) rotate(1deg); }
+  30% { transform: translate(-7px, -4px); }
+  40% { transform: translate(6px, 6px) rotate(0.6deg); }
+  50% { transform: translate(-5px, 3px); }
+  60% { transform: translate(4px, -4px); }
+  75% { transform: translate(-2px, 2px); }
+  90% { transform: translate(1px, -1px); }
+}
+.mm-exploding .mm-body {
+  animation: mm-boom 1.6s cubic-bezier(0.3, 0, 0.3, 1) both;
+}
+@keyframes mm-boom {
+  /* anticipation: squash + tremble */
+  0% { transform: scale(1, 1); opacity: 1; }
+  10% { transform: scale(1.15, 0.78) translateY(6px); }
+  14% { transform: scale(1.12, 0.8) translate(-2px, 6px); }
+  18% { transform: scale(1.16, 0.77) translate(2px, 6px); }
+  /* pop */
+  22% { transform: scale(1.7, 1.7); opacity: 1; }
+  32% { transform: scale(2.3, 2.3); opacity: 0; }
+  /* gone */
+  55% { transform: scale(0.1); opacity: 0; }
+  /* reform with bounce */
+  72% { transform: scale(1.18); opacity: 1; }
+  84% { transform: scale(0.94); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.mm-mouth-o {
+  animation: mm-o 0.3s ease-out both;
+}
+@keyframes mm-o {
+  from { transform: scale(0.3); }
+  to { transform: scale(1); }
+}
+.mm-eyes-star {
+  animation: mm-spin 0.6s linear infinite;
+}
+@keyframes mm-spin {
+  to { transform: rotate(90deg); }
+}
+
+/* Full-viewport flash (pointer-events none, so it never blocks the game). */
+.mm-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(62, 207, 142, 0.65), rgba(62, 207, 142, 0.15) 45%, transparent 70%);
+  animation: mm-flash 0.9s 0.32s ease-out both;
+  z-index: 50;
+}
+@keyframes mm-flash {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.mm-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--mm-size) * 0.5);
+  height: calc(var(--mm-size) * 0.5);
+  margin: calc(var(--mm-size) * -0.25) 0 0 calc(var(--mm-size) * -0.25);
+  border-radius: 50%;
+  border: 6px solid #3ecf8e;
+  pointer-events: none;
+  animation: mm-ring 0.7s 0.32s ease-out both;
+}
+.mm-ring2 {
+  border-color: #fff;
+  border-width: 3px;
+  animation-delay: 0.4s;
+}
+@keyframes mm-ring {
+  0% { transform: scale(0.2); opacity: 1; }
+  100% { transform: scale(3.6); opacity: 0; border-width: 1px; }
+}
+.mm-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--mm-size) * 0.05);
+  height: calc(var(--mm-size) * 0.05);
+  margin: calc(var(--mm-size) * -0.025);
+  border-radius: 50%;
+  background: #3ecf8e;
+  box-shadow: 0 0 10px #3ecf8e;
+  pointer-events: none;
+  opacity: 0;
+  animation: mm-fly 0.9s var(--delay) cubic-bezier(0.1, 0.8, 0.3, 1) both;
+}
+.mm-particle:nth-child(even) { background: #fff; }
+.mm-particle-bolt {
+  width: calc(var(--mm-size) * 0.07);
+  height: calc(var(--mm-size) * 0.11);
+  border-radius: 0;
+  background: #3ecf8e;
+  clip-path: polygon(55% 0, 0 60%, 45% 60%, 40% 100%, 100% 40%, 55% 40%);
+}
+@keyframes mm-fly {
+  0% { transform: rotate(var(--a)) translateX(0) scale(1.4); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: rotate(var(--a)) translateX(var(--d)) scale(0.3) rotate(220deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-root, .mm-root * { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; }
+}
