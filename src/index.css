@@ -216,6 +216,7 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .rating-delta.up .rd-change { color: var(--gold); }
 .rating-delta.down .rd-change { color: var(--red); animation: slam .5s cubic-bezier(.2,1.8,.4,1), shake .4s .5s; }
 .rd-now { font-family: var(--game); font-size: 26px; display: flex; gap: 8px; align-items: center; }
+.rd-tier { text-transform: capitalize; }
 .rd-tier, .row-tier { font-size: 13px; color: var(--muted); font-family: system-ui, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .row-tier { margin-left: 8px; }
 @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }

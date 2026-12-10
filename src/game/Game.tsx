@@ -263,34 +263,44 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
   // Home-screen stats: count this match once
   useEffect(() => { recordMatch(matchId, total, krillions); }, [matchId, total, krillions]);
   const me = useMe();
-  const [name, setName] = useState(me?.name || localStorage.getItem(NAME_KEY) || '');
-  const [saved, setSaved] = useState<({ total: number; rank: number } & RatingExtra) | null>(null);
+  const knownName = me?.name || localStorage.getItem(NAME_KEY) || '';
+  const [name, setName] = useState(knownName);
+  const [result, setResult] = useState<({ total: number; rank: number } & RatingExtra) | null>(null);
+  const [claimed, setClaimed] = useState(!!knownName);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [lbKey, setLbKey] = useState(0);
   const won = results.filter((r) => r > 0).length;
 
+  // Submit the result the moment the match ends: rating moves win or lose, no dodging by skipping the name
+  useEffect(() => {
+    let alive = true;
+    finishOnce(matchId, knownName || undefined)
+      .then((r) => {
+        if (!alive) return;
+        setResult({ ...r, total: r.total || total });
+        recordRank(r.rank);
+        if (r.ratingAfter != null) recordRating(r.ratingAfter);
+        setLbKey((k) => k + 1);
+      })
+      .catch(() => alive && setNameError('Couldn’t save your score. Check your connection.'));
+    return () => { alive = false; };
+  }, [matchId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Claim only names the player; the score is already in
   async function save(e: React.FormEvent) {
     e.preventDefault();
     const n = name.trim().slice(0, 20);
     if (!n || saving) return;
     setSaving(true);
     try {
-      try {
-        await api.claimName?.(n); // Auth: name saved on the anon user
-      } catch (err) {
-        setNameError(err instanceof Error && /taken/i.test(err.message) ? 'Name taken, pick another.' : 'Couldn’t save your name. Try again.');
-        return;
-      }
+      await api.claimName?.(n);
       localStorage.setItem(NAME_KEY, n);
       setMyName(n);
-      const r = await api.finishMatch(matchId, n);
-      setSaved({ ...r, total: r.total || total });
-      recordRank(r.rank);
-      if (r.ratingAfter != null) recordRating(r.ratingAfter);
+      setClaimed(true);
       setLbKey((k) => k + 1);
-    } catch {
-      setNameError('Couldn’t save your score. Try again.');
+    } catch (err) {
+      setNameError(err instanceof Error && /taken/i.test(err.message) ? 'Name taken, pick another.' : 'Couldn’t save your name. Try again.');
     } finally {
       setSaving(false);
     }
@@ -310,23 +320,22 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
       <div className="big-score">{total}</div>
       <div className="muted">{won}/{results.length} words landed</div>
 
-      {!saved ? (
+      {result?.ratingAfter != null && result.ratingBefore != null && (
+        <RatingDelta before={result.ratingBefore} after={result.ratingAfter} tier={result.tier} />
+      )}
+      {result && <div className="rank">You're <b>#{result.rank}</b></div>}
+
+      {!claimed ? (
         <>
           <form className="clue-form" onSubmit={save}>
-            <input value={name} onChange={(e) => { setName(e.target.value); setNameError(null); }} placeholder="Claim your name" maxLength={20} autoFocus />
+            <input value={name} onChange={(e) => { setName(e.target.value); setNameError(null); }} placeholder="Claim your name for the board" maxLength={20} />
             <button disabled={!name.trim() || saving}>{saving ? '…' : 'Claim'}</button>
           </form>
-          {nameError && <div className="hint">{nameError}</div>}
         </>
       ) : (
-        <>
-          {saved.ratingAfter != null && saved.ratingBefore != null && (
-            <RatingDelta before={saved.ratingBefore} after={saved.ratingAfter} tier={saved.ratingTier} />
-          )}
-          <div className="rank">You're <b>#{saved.rank}</b></div>
-          <ResultCard matchId={matchId} name={name.trim()} total={saved.total} best={best} />
-        </>
+        result && <ResultCard matchId={matchId} name={name.trim() || 'Player'} total={result.total} best={best} />
       )}
+      {nameError && <div className="hint">{nameError}</div>}
 
       <div className="row">
         <button className="primary" onClick={onAgain}>Play again</button>
@@ -338,7 +347,7 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
         <button className="ghost" onClick={onHome}>🏠 Home</button>
       </div>
 
-      <Leaderboard key={lbKey} highlightRank={saved?.rank} />
+      <Leaderboard key={lbKey} highlightRank={result?.rank} />
     </div>
   );
 }
@@ -364,4 +373,11 @@ function RatingDelta({ before, after, tier }: { before: number; after: number; t
       <div className="rd-now">{shown.toLocaleString()}{tier && <span className="rd-tier">{tier}</span>}</div>
     </div>
   );
+}
+
+// One finishMatch per match, even when React StrictMode mounts the end screen twice
+const finishing = new Map<string, ReturnType<typeof api.finishMatch>>();
+function finishOnce(matchId: string, name?: string) {
+  if (!finishing.has(matchId)) finishing.set(matchId, api.finishMatch(matchId, name));
+  return finishing.get(matchId)!;
 }
