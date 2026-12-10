@@ -34,6 +34,13 @@ export const TARGETS: Target[] = [
   t('Supabase', 'bronze', 'tech'),
   t('Postgres', 'bronze', 'tech', ['postgresql']),
 
+    t('Tokyo', 'bronze', 'geography'),
+  t('Elephant', 'bronze', 'nature', ['elephants']),
+  t('Croissant', 'bronze', 'food', ['croissants']),
+  t('Beyonce', 'bronze', 'music', ['beyoncé', 'beyonce knowles']),
+  t('Wembley', 'bronze', 'sport', ['wembley stadium']),
+  t('Netflix', 'bronze', 'tech'),
+
   // ── silver ──
   t('Reykjavik', 'silver', 'geography', ['reykjavík']),
   t('Canberra', 'silver', 'geography'),
@@ -51,6 +58,16 @@ export const TARGETS: Target[] = [
   t('Tchaikovsky', 'silver', 'music', ['tchaikovski', 'chaikovsky']),
   t('Nirvana', 'silver', 'music'),
   t('Gandalf', 'silver', 'pop culture'),
+
+    t('Havana', 'silver', 'geography', ['la habana']),
+  t('Stonehenge', 'silver', 'history'),
+  t('Spartacus', 'silver', 'history'),
+  t('Galileo', 'silver', 'science', ['galileo galilei']),
+  t('Flamingo', 'silver', 'nature', ['flamingos']),
+  t('Paella', 'silver', 'food'),
+  t('Maradona', 'silver', 'sport', ['diego maradona']),
+  t('Kahlo', 'silver', 'art', ['frida kahlo', 'frida']),
+  t('JavaScript', 'silver', 'tech', ['javascript', 'js', 'ecmascript']),
 
   // ── gold ──
   t('Ouagadougou', 'gold', 'geography'),
@@ -70,6 +87,16 @@ export const TARGETS: Target[] = [
   t('Kurosawa', 'gold', 'pop culture', ['akira kurosawa']),
   t('Netscape', 'gold', 'tech'),
 
+    t('Timbuktu', 'gold', 'geography', ['timbuctoo', 'tombouctou']),
+  t('Boudica', 'gold', 'history', ['boudicca', 'boadicea']),
+  t('Higgs', 'gold', 'science', ['higgs boson', 'peter higgs']),
+  t('Narwhal', 'gold', 'nature', ['narwhals']),
+  t('Halloumi', 'gold', 'food', ['haloumi', 'hellim']),
+  t('Coltrane', 'gold', 'music', ['john coltrane']),
+  t('Comaneci', 'gold', 'sport', ['comăneci', 'nadia comaneci']),
+  t('Turing', 'gold', 'tech', ['alan turing']),
+  t('Tamagotchi', 'gold', 'pop culture', ['tamagotchis']),
+
   // ── diamond ──
   t('Thimphu', 'diamond', 'geography'),
   t('Nauru', 'diamond', 'geography'),
@@ -86,4 +113,14 @@ export const TARGETS: Target[] = [
   t('Theremin', 'diamond', 'music'),
   t('Dijkstra', 'diamond', 'tech', ['edsger dijkstra']),
   t('Bletchley', 'diamond', 'tech', ['bletchley park']),
+  t('Tegucigalpa', 'diamond', 'geography'),
+  t('Svalbard', 'diamond', 'geography'),
+  t('Hatshepsut', 'diamond', 'history'),
+  t('Tiktaalik', 'diamond', 'science'),
+  t('Shoebill', 'diamond', 'nature', ['shoebill stork', 'shoebills']),
+  t('Garum', 'diamond', 'food'),
+  t('Stockhausen', 'diamond', 'music', ['karlheinz stockhausen']),
+  t('Hokusai', 'diamond', 'art', ['katsushika hokusai']),
+  t('Bannister', 'diamond', 'sport', ['roger bannister']),
+  t('ENIAC', 'diamond', 'tech', ['eniac']),
 ];
