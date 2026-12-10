@@ -66,7 +66,7 @@ export default function App() {
         {view === 'game' && <button className="link" onClick={home} aria-label="Quit to home">✕</button>}
         {view === 'board' && <button className="link" onClick={home}>← Home</button>}
       </nav>}
-      {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} onBoard={() => setView('board')} onRoom={() => setView('room')} />}
+      {view === 'home' && <Home onBattle={battle} onLive={() => setView('live')} onBoard={() => setView('board')} onRoom={HostRoom ? () => setView('room') : undefined} />}
       {view === 'room' && (HostRoom
         ? <HostRoom code={roomCode} onExit={home} />
         : <div className="screen center"><h2 className="h3-name">Private rooms are landing shortly</h2><p className="muted">Host a room, share the code, play your friends.</p><button className="primary" onClick={home}>Back</button></div>)}

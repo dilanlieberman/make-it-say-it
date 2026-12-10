@@ -26,7 +26,7 @@ function useMascotSize() {
   return size;
 }
 
-export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => void; onLive: () => void; onBoard: () => void; onRoom: () => void }) {
+export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => void; onLive: () => void; onBoard: () => void; onRoom?: () => void }) {
   const stats = loadStats();
   const me = useMe();
   const online = usePresence();
@@ -86,7 +86,7 @@ export function Home({ onBattle, onLive, onBoard, onRoom }: { onBattle: () => vo
 
       <div className="h3-foot">
         <button className="h3-live" onClick={onLive}>⚔️ Live 1v1</button>
-        <button className="h3-room" onClick={onRoom}>🏠 Host a room</button>
+        {onRoom && <button className="h3-room" onClick={onRoom}>🏠 Host a room</button>}
         <div className="h3-qr" title="Friends scan to play"><QR size={46} /></div>
       </div>
     </div>
