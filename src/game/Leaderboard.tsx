@@ -28,8 +28,8 @@ export function Leaderboard({ highlight, highlightRank, big, limit = 10 }: { hig
             <li key={i} className={r.name === highlight || i + 1 === highlightRank ? 'me' : ''}>
               <span className="pos">{i + 1}</span>
               {r.cardUrl ? <img className="thumb" src={r.cardUrl} alt="" loading="lazy" /> : <span className="thumb" />}
-              <span className="name">{r.name}</span>
-              <span className="pts">{r.total}</span>
+              <span className="name">{r.name}{r.ratingTier && <small className="row-tier">{r.ratingTier}</small>}</span>
+              <span className="pts">{r.rating != null ? `🏆 ${r.rating.toLocaleString()}` : r.total}</span>
             </li>
           ))}
         </ol>

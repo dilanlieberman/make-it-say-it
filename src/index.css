@@ -209,3 +209,13 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .qr-caption { font-family: var(--game); font-size: 3vw; color: var(--green); text-shadow: 0 3px 0 #000; }
 .friend-qr { display: flex; gap: 12px; align-items: center; background: #1a1a1a; border: 2px solid #000; box-shadow: 0 3px 0 #000; border-radius: 14px; padding: 8px; }
 .friend-qr b { font-family: var(--game); font-weight: 400; font-size: 18px; }
+
+/* Trophy rating */
+.rating-delta { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rd-change { font-family: var(--game); font-size: 64px; line-height: 1; animation: slam .5s cubic-bezier(.2,1.8,.4,1); text-shadow: 0 5px 0 #000; }
+.rating-delta.up .rd-change { color: var(--gold); }
+.rating-delta.down .rd-change { color: var(--red); animation: slam .5s cubic-bezier(.2,1.8,.4,1), shake .4s .5s; }
+.rd-now { font-family: var(--game); font-size: 26px; display: flex; gap: 8px; align-items: center; }
+.rd-tier, .row-tier { font-size: 13px; color: var(--muted); font-family: system-ui, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
+.row-tier { margin-left: 8px; }
+@keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }

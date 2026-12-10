@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MascotState, Target } from '../types';
-import { api, type AskExtra } from './deps';
+import { api, type AskExtra, type RatingExtra } from './deps';
 import { RarityBadge, rarityInfo } from './Rarity';
 import { ResultCard } from './ResultCard';
 import { setMyName, useMe } from './session';
-import { recordMatch, recordRank } from './stats';
+import { recordMatch, recordRank, recordRating } from './stats';
 import { SITE_URL } from './site';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
@@ -264,7 +264,7 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
   useEffect(() => { recordMatch(matchId, total, krillions); }, [matchId, total, krillions]);
   const me = useMe();
   const [name, setName] = useState(me?.name || localStorage.getItem(NAME_KEY) || '');
-  const [saved, setSaved] = useState<{ total: number; rank: number } | null>(null);
+  const [saved, setSaved] = useState<({ total: number; rank: number } & RatingExtra) | null>(null);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [lbKey, setLbKey] = useState(0);
@@ -285,8 +285,9 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
       localStorage.setItem(NAME_KEY, n);
       setMyName(n);
       const r = await api.finishMatch(matchId, n);
-      setSaved({ total: r.total || total, rank: r.rank });
+      setSaved({ ...r, total: r.total || total });
       recordRank(r.rank);
+      if (r.ratingAfter != null) recordRating(r.ratingAfter);
       setLbKey((k) => k + 1);
     } catch {
       setNameError('Couldn’t save your score. Try again.');
@@ -319,6 +320,9 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
         </>
       ) : (
         <>
+          {saved.ratingAfter != null && saved.ratingBefore != null && (
+            <RatingDelta before={saved.ratingBefore} after={saved.ratingAfter} tier={saved.ratingTier} />
+          )}
           <div className="rank">You're <b>#{saved.rank}</b></div>
           <ResultCard matchId={matchId} name={name.trim()} total={saved.total} best={best} />
         </>
@@ -335,6 +339,29 @@ function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, o
       </div>
 
       <Leaderboard key={lbKey} highlightRank={saved?.rank} />
+    </div>
+  );
+}
+
+// "+24 🏆" / "-18 🏆" with the rating counting up/down to its new value
+function RatingDelta({ before, after, tier }: { before: number; after: number; tier?: string }) {
+  const delta = after - before;
+  const [shown, setShown] = useState(before);
+  useEffect(() => {
+    const start = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / 1200);
+      setShown(Math.round(before + delta * (1 - Math.pow(1 - k, 3)))); // ease-out
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [before, delta]);
+  return (
+    <div className={`rating-delta ${delta >= 0 ? 'up' : 'down'}`}>
+      <div className="rd-change">{delta >= 0 ? '+' : '−'}{Math.abs(delta)} 🏆</div>
+      <div className="rd-now">{shown.toLocaleString()}{tier && <span className="rd-tier">{tier}</span>}</div>
     </div>
   );
 }

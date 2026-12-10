@@ -19,7 +19,8 @@ export function Home({ onBattle, onLive }: { onBattle: () => void; onLive: () =>
   return (
     <div className="screen home">
       <div className="statbar">
-        <div className="stat"><span className="stat-ico">🏆</span><b>{stats.total.toLocaleString()}</b></div>
+        {/* Rating once the trophy system lands, total points until then */}
+        <div className="stat"><span className="stat-ico">🏆</span><b>{(stats.rating ?? stats.total).toLocaleString()}</b>{stats.rating == null && <small>pts</small>}</div>
         <div className="stat"><span className="stat-ico">⚡</span><b>{stats.best}</b><small>best</small></div>
         <div className="stat"><span className="stat-ico">#</span><b>{stats.rank ?? '–'}</b><small>rank</small></div>
       </div>

@@ -1,5 +1,5 @@
 // Player's own stats, kept on this device (feeds the home screen top bars)
-export type Stats = { total: number; best: number; rank: number | null; matches: number; krillions: number };
+export type Stats = { total: number; best: number; rank: number | null; matches: number; krillions: number; rating?: number };
 const KEY = 'misi_stats';
 
 export function loadStats(): Stats {
@@ -22,4 +22,8 @@ export function recordMatch(matchId: string, score: number, krillions: number) {
 
 export function recordRank(rank: number) {
   save({ ...loadStats(), rank });
+}
+
+export function recordRating(rating: number) {
+  save({ ...loadStats(), rating });
 }

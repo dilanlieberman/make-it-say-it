@@ -8,7 +8,7 @@ type Api = {
   ask(input: { targetId: string; clue: string; attempt: number; matchId: string }): Promise<AskResult>;
   startMatch(playerName: string): Promise<{ matchId: string; targets: Target[] }>;
   // playerName is an extra optional arg we pass (name is asked at the END); harmless if backend ignores it
-  finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number }>;
+  finishMatch(matchId: string, playerName?: string): Promise<{ total: number; rank: number } & RatingExtra>;
   getLeaderboard(limit?: number): Promise<LeaderboardRow[]>;
   // Supabase showcase (C adds these; all optional so the UI degrades gracefully)
   signIn?(): Promise<{ uid: string; name: string | null }>;
@@ -20,7 +20,9 @@ type Api = {
 export type FeedEvent = { name: string; clue: string; target: string; rarity: number };
 // Fields C is adding to shared types; read defensively
 export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string; degraded?: boolean };
-export type RowExtra = { cardUrl?: string };
+export type RowExtra = { cardUrl?: string; rating?: number; ratingTier?: string };
+// Trophy-style rating from session E's migration; optional until it lands
+export type RatingExtra = { ratingBefore?: number; ratingAfter?: number; ratingTier?: string };
 
 const apiMods = import.meta.glob('../lib/api.ts', { eager: true }) as Record<string, Partial<Api>>;
 const mascotMods = import.meta.glob('../mascot/Mascot.tsx', { eager: true }) as Record<string, { Mascot?: ComponentType<MascotProps> }>;
