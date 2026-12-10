@@ -94,13 +94,15 @@ function pickTargets(): Target[] {
   return picked;
 }
 
-async function start(req: Request, body: { playerName?: string; playerId?: string }) {
+async function start(req: Request, body: { playerName?: string; playerId?: string; targetIds?: string[] }) {
   const pid = await playerId(req, body.playerId);
   if (!pid) return json({ error: 'no player' }, 400);
   const name = (body.playerName ?? 'Player').trim().slice(0, 32) || 'Player';
   const up = await db.from('misi_players').upsert({ id: pid, name });
   if (up.error) throw up.error;
-  const targets = pickTargets();
+  // 1v1: the guest plays the host's targets (ids must be real targets).
+  const given = (body.targetIds ?? []).map((id) => TARGETS.find((t) => t.id === id)).filter(Boolean) as Target[];
+  const targets = given.length === SCORING.targetsPerMatch ? given : pickTargets();
   const { data, error } = await db
     .from('misi_matches')
     .insert({ player_id: pid, target_ids: targets.map((t) => t.id) })
