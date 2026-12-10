@@ -19,14 +19,11 @@ const EYE_R = { x: 70, y: 50 };
 
 function Eyes({ state }: { state: MascotState }) {
   if (state === 'exploding') {
-    // Starry, ecstatic eyes: little X-bursts.
+    // Ecstatic squeezed-shut "^ ^" eyes.
     return (
-      <g className="mm-eyes-star" stroke={DARK} strokeWidth={3.2} strokeLinecap="round">
+      <g className="mm-eyes-happy" stroke={DARK} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" fill="none">
         {[EYE_L, EYE_R].map((e, i) => (
-          <g key={i}>
-            <line x1={e.x - 5} y1={e.y - 5} x2={e.x + 5} y2={e.y + 5} />
-            <line x1={e.x + 5} y1={e.y - 5} x2={e.x - 5} y2={e.y + 5} />
-          </g>
+          <path key={i} d={`M${e.x - 6} ${e.y + 3} L${e.x} ${e.y - 4} L${e.x + 6} ${e.y + 3}`} />
         ))}
       </g>
     );

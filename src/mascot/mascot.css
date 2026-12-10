@@ -198,12 +198,7 @@
   from { transform: scale(0.3); }
   to { transform: scale(1); }
 }
-.mm-eyes-star {
-  animation: mm-spin 0.6s linear infinite;
-}
-@keyframes mm-spin {
-  to { transform: rotate(90deg); }
-}
+
 
 /* Full-viewport flash (pointer-events none, so it never blocks the game). */
 .mm-flash {
