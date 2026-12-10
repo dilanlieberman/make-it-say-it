@@ -369,3 +369,4 @@ body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) 
 .report .rating-delta .rd-change { font-size: 44px; }
 .report .ghost { display: flex; align-items: center; justify-content: center; }
 .rp-th > span:first-child { text-align: left !important; }
+.rp-band { display: block; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }

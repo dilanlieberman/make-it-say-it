@@ -21,7 +21,7 @@ export type FeedEvent = { name: string; clue: string; target: string; rarity: nu
 // Fields C is adding to shared types; read defensively
 export type AskExtra = { similar?: string[]; cheat?: boolean; reason?: string; degraded?: boolean; stats?: ClueStats };
 // Motivation stats from the backend (all optional until it lands). percentile = % of plays you beat.
-export type ClueStats = { percentile?: number; targetAvg?: number; targetBest?: number; targetPlays?: number; yourBestOnTarget?: number; personalBest?: number; maxPossible?: number };
+export type ClueStats = { percentile?: number; targetAvg?: number; targetBest?: number; targetPlays?: number; yourBestOnTarget?: number; personalBest?: boolean; maxPossible?: number };
 export type MatchReport = { matchPercentile?: number; avgMatch?: number; yourPrevBest?: number; yourLast5Avg?: number; newPersonalBest?: boolean;
   perTarget?: { word: string; yourScore: number; avg?: number; best?: number; percentile?: number }[] };
 export type RowExtra = { cardUrl?: string; rating?: number; ratingTier?: string; tier?: string };

@@ -7,6 +7,7 @@ import { setMyName, useMe } from './session';
 import { loadStats, recordMatch, recordRank, recordRating } from './stats';
 import { SITE_URL } from './site';
 import { recordTelemetry } from './telemetry';
+import { bandFor, describe } from '../data/feedback';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
@@ -170,16 +171,14 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         const n = attempts.length + 1;
         const words = c.split(/\s+/).length;
         const r = rarityInfo(res.rarity);
-        const word = targets[round].word;
-        const chips = [
-          n === 1 ? '×3 first try' : n === 2 ? '×2 second try' : '×1',
-          `${r.icon} ${r.label} clue`,
-          `${words} word${words === 1 ? '' : 's'}`,
-        ];
-        // Comparison chips: how this stacks up against everyone else and against you
-        if (stats?.percentile != null) chips.push(`Better than ${Math.round(stats.percentile)}% on ${word}`);
-        if (stats?.yourBestOnTarget != null && res.score >= stats.yourBestOnTarget) chips.push('🔥 Your best on this word!');
-        if (stats?.targetBest != null && res.score >= stats.targetBest) chips.push('👑 New record on this word!');
+        // Chips from the data session's copy (src/data/feedback.ts), most important first; multiplier kept to teach scoring
+        const fb = describe({ kind: 'clue', hit: true, truthful: true, attempt: n, wordCount: words,
+          rarity: res.rarity >= 100 ? 'unique' : res.rarity >= 60 ? 'uncommon' : 'common',
+          percentile: stats?.percentile, personalBest: stats?.personalBest });
+        const chips = [n === 1 ? '×3 first try' : n === 2 ? '×2 second try' : '×1',
+          ...fb.filter((c) => !(n === 1 && /first try|×3/i.test(c.text))).slice(0, 3).map((c) => `${c.emoji ? c.emoji + ' ' : ''}${c.text}`)];
+        if (stats?.targetBest != null && res.score > stats.targetBest) chips.push('👑 New record on this word!');
+        void r;
         extraHold.current = Math.max(0, chips.length - 3) * 300 + (stats?.maxPossible ? 600 : 0);
         chips.forEach((_, i) => setTimeout(() => navigator.vibrate?.(18), 150 + i * 300)); // tick per chip
         setBanner({ kind: 'hit', title: `Nailed it +${res.score}`, chips, meter: stats?.maxPossible ? { you: res.score, max: stats.maxPossible, avg: stats.targetAvg, best: stats.targetBest } : undefined });
@@ -198,10 +197,10 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
           : res.mascotState === 'dodging'
             ? '😏 Too vague: it picked another answer. Be more specific.'
             : '✗ Not it. Try a sharper clue.');
-        if (stats?.targetAvg != null) {
-          setNudge(stats.targetPlays
-            ? `${stats.targetPlays} players have tried ${targets[round].word}. Average ${Math.round(stats.targetAvg)} pts. Keep going.`
-            : `Average here: ${Math.round(stats.targetAvg)} pts. Keep going.`);
+        if (res.truthful && !extra.cheat) {
+          const [chip] = describe({ kind: 'clue', hit: false, truthful: true, attempt: attempts.length + 1, percentile: stats?.percentile });
+          const avgLine = stats?.targetAvg != null && stats.targetPlays ? ` · ${stats.targetPlays} players, avg ${Math.round(stats.targetAvg)} pts` : '';
+          if (chip) setNudge(`${chip.emoji ?? ''} ${chip.text}${avgLine}`.trim());
         }
         inputRef.current?.focus();
       }
@@ -373,7 +372,7 @@ function MatchEnd({ matchId, total, results, roundScores, best, uniques, onAgain
         <MascotView state={won >= 2 ? 'sad' : 'smug'} size={64} />
         <div className="rp-headline">
           {rep?.matchPercentile != null
-            ? <>Better than <b>{Math.round(rep.matchPercentile)}%</b> of players tonight</>
+            ? <><span className="rp-band" style={{ color: bandFor(rep.matchPercentile).color }}>{bandFor(rep.matchPercentile).emoji} {bandFor(rep.matchPercentile).label}</span>Better than <b>{Math.round(rep.matchPercentile)}%</b> of players tonight</>
             : won === results.length ? <>You beat the AI on <b>every word</b></> : <>You landed <b>{won}/{results.length}</b> words</>}
         </div>
       </div>
