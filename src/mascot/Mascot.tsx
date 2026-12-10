@@ -1,81 +1,94 @@
-// The mascot: the Supabase bolt as a character. Pure SVG + CSS, no deps.
+// The mascot: the Supabase bolt remixed into a character. Pure SVG + CSS, no deps.
+// Colour follows the game state (green idle, gold on a hit, orange dodge, red smug...).
+import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { MascotState } from '../types';
 import './mascot.css';
 
-// Official Supabase logo halves (viewBox 0 0 109 113). Bottom-right half, top-left half.
+// Supabase logo halves (viewBox 0 0 109 113): bottom-right half, top-left half.
 const BOLT_BR =
   'M63.7076 110.284C60.8481 113.885 55.0502 111.912 54.9813 107.314L53.9738 40.0627L99.1935 40.0627C107.384 40.0627 111.952 49.5228 106.859 55.9374L63.7076 110.284Z';
 const BOLT_TL =
   'M45.317 2.07103C48.1765 -1.53037 53.9745 0.442937 54.0434 5.041L54.4849 72.2922H9.83113C1.64038 72.2922 -2.92775 62.8321 2.1655 56.4175L45.317 2.07103Z';
 
-const GREEN = '#3ECF8E';
-const DARK = '#0b1410';
-const PARTICLES = 18;
+const INK = '#07110c';
+const PARTICLES = 26;
 
-// Eye positions inside the bolt's wide middle band.
-const EYE_L = { x: 40, y: 50 };
-const EYE_R = { x: 70, y: 50 };
+// State -> body colour. "Good answer" = gold, vague dodge = orange, player failed = red.
+export const MASCOT_COLORS: Record<MascotState, string> = {
+  idle: '#3ECF8E',
+  talking: '#3ECF8E',
+  thinking: '#38BDF8',
+  dodging: '#FB923C',
+  smug: '#F43F5E',
+  exploding: '#FACC15',
+  sad: '#7C8BA1',
+};
 
-function Eyes({ state }: { state: MascotState }) {
+// Eye centres in logo coords; left eye sits on the top-left half, right eye on the bottom-right half.
+const EYES = [
+  { x: 39, y: 51, mirror: 1, half: 'tl' },
+  { x: 71, y: 49, mirror: -1, half: 'br' },
+] as const;
+
+// Eyelid polygons per mood (eye-local coords, drawn for the LEFT eye; right eye is mirrored).
+// The socket spans x -10..10, y -9..9. Lids are painted in the body colour over the socket.
+const LIDS: Partial<Record<MascotState, string>> = {
+  idle: '-13,-13 13,-13 13,-8 -13,-10',
+  talking: '-13,-13 13,-13 13,-7 -13,-10',
+  thinking: '-13,-13 13,-13 13,-11 -13,-6',
+  dodging: '-13,-13 13,-13 13,-11 -13,-3', // worried: outer corner low
+  smug: '-13,-13 13,-13 13,1 -13,-2', // half-closed, bored
+  sad: '-13,-13 13,-13 13,-7 -13,1', // droopy
+};
+
+// Where the pupils look per mood.
+const LOOK: Partial<Record<MascotState, [number, number]>> = {
+  thinking: [3.5, -3],
+  dodging: [-4, 1],
+  smug: [3, 4],
+  sad: [-1, 4],
+};
+
+function Eye({ e, state }: { e: (typeof EYES)[number]; state: MascotState }) {
+  const lidFill = e.half === 'tl' ? 'var(--mm-c)' : 'var(--mm-c2)';
+  const [lx, ly] = LOOK[state] ?? [0, 0];
   if (state === 'exploding') {
-    // Ecstatic squeezed-shut "^ ^" eyes.
+    // Squeezed-shut "^" carved into the bolt.
     return (
-      <g className="mm-eyes-happy" stroke={DARK} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" fill="none">
-        {[EYE_L, EYE_R].map((e, i) => (
-          <path key={i} d={`M${e.x - 6} ${e.y + 3} L${e.x} ${e.y - 4} L${e.x + 6} ${e.y + 3}`} />
-        ))}
-      </g>
+      <path
+        d={`M${e.x - 8} ${e.y + 4} L${e.x} ${e.y - 5} L${e.x + 8} ${e.y + 4}`}
+        stroke={INK}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
     );
   }
-  // Pupil offset per mood.
-  const look: Record<string, [number, number]> = {
-    thinking: [2.5, -3],
-    dodging: [-3.5, 0],
-    smug: [2, 1],
-    sad: [0, 2.5],
-  };
-  const [px, py] = look[state] ?? [0, 0];
   return (
-    <g className={`mm-eyes mm-eyes-${state}`}>
-      {[EYE_L, EYE_R].map((e, i) => (
-        <g key={i}>
-          <ellipse cx={e.x} cy={e.y} rx={7.5} ry={8.5} fill="#fff" stroke={DARK} strokeWidth={1.8} />
-          <circle className="mm-pupil" cx={e.x + px} cy={e.y + py} r={3.6} fill={DARK} />
-          <circle cx={e.x + px + 1.3} cy={e.y + py - 1.4} r={1.1} fill="#fff" />
-        </g>
-      ))}
-      {/* Eyelids for smug (half-closed) */}
-      {state === 'smug' && (
-        <g fill={GREEN} stroke={DARK} strokeWidth={1.8}>
-          <path d={`M${EYE_L.x - 8.5} ${EYE_L.y - 9.5} H${EYE_L.x + 8.5} V${EYE_L.y - 0.5} H${EYE_L.x - 8.5} Z`} />
-          <path d={`M${EYE_R.x - 8.5} ${EYE_R.y - 9.5} H${EYE_R.x + 8.5} V${EYE_R.y - 0.5} H${EYE_R.x - 8.5} Z`} />
-        </g>
-      )}
-      {/* Brows */}
-      <g stroke={DARK} strokeWidth={2.6} strokeLinecap="round" fill="none">
-        {state === 'sad' && (
-          <>
-            <line x1={EYE_L.x - 7} y1={EYE_L.y - 10} x2={EYE_L.x + 5} y2={EYE_L.y - 14} />
-            <line x1={EYE_R.x + 7} y1={EYE_R.y - 10} x2={EYE_R.x - 5} y2={EYE_R.y - 14} />
-          </>
-        )}
-        {state === 'smug' && (
-          <>
-            <line x1={EYE_L.x - 7} y1={EYE_L.y - 14} x2={EYE_L.x + 6} y2={EYE_L.y - 12} />
-            <line x1={EYE_R.x - 6} y1={EYE_R.y - 15} x2={EYE_R.x + 7} y2={EYE_R.y - 17} />
-          </>
-        )}
-        {state === 'thinking' && (
-          <line x1={EYE_R.x - 6} y1={EYE_R.y - 15} x2={EYE_R.x + 6} y2={EYE_R.y - 17} />
-        )}
-        {state === 'dodging' && (
-          <>
-            <line x1={EYE_L.x - 6} y1={EYE_L.y - 13} x2={EYE_L.x + 6} y2={EYE_L.y - 15} />
-            <line x1={EYE_R.x - 6} y1={EYE_R.y - 15} x2={EYE_R.x + 6} y2={EYE_R.y - 13} />
-          </>
-        )}
+    <g className="mm-eye">
+      {/* Carved socket: slanted to echo the bolt's angles. */}
+      <path
+        transform={`translate(${e.x} ${e.y}) scale(${e.mirror} 1)`}
+        d="M-8 -9 L10 -8 L9 7 Q8 9 6 9 L-9 9 Q-10 9 -10 7 L-10 -7 Q-10 -9 -8 -9Z"
+        fill={INK}
+      />
+      {/* Glowing pupil */}
+      <g className="mm-pupil" style={{ transform: `translate(${lx}px, ${ly}px)` }}>
+        <circle cx={e.x} cy={e.y + 1} r={5.6} fill="var(--mm-glow)" opacity={0.35} />
+        <circle cx={e.x} cy={e.y + 1} r={3.8} fill="var(--mm-glow)" />
+        <circle cx={e.x + 1.2} cy={e.y - 0.4} r={1.5} fill="#fff" />
       </g>
+      {/* Eyelid sets the emotion */}
+      {LIDS[state] && (
+        <polygon
+          transform={`translate(${e.x} ${e.y}) scale(${e.mirror} 1)`}
+          points={LIDS[state]}
+          style={{ fill: lidFill }}
+          className="mm-lid"
+        />
+      )}
     </g>
   );
 }
@@ -83,89 +96,142 @@ function Eyes({ state }: { state: MascotState }) {
 function Mouth({ state }: { state: MascotState }) {
   const mx = 55;
   const my = 66;
+  const carved = { fill: INK } as const;
   switch (state) {
     case 'talking':
-      // Flapping mouth: an open ellipse whose height animates.
       return (
         <g className="mm-mouth-talk">
-          <ellipse cx={mx} cy={my} rx={7} ry={5} fill={DARK} />
-          <ellipse cx={mx} cy={my + 2.5} rx={4} ry={2} fill="#e2557a" />
+          <path d={`M${mx - 9} ${my - 3} L${mx + 9} ${my - 4} Q${mx + 8} ${my + 8} ${mx} ${my + 8} Q${mx - 8} ${my + 8} ${mx - 9} ${my - 3}Z`} {...carved} />
+          <ellipse cx={mx} cy={my + 5} rx={4.5} ry={2.2} fill="#ff6b8b" />
         </g>
       );
     case 'thinking':
-      return <path d={`M${mx - 5} ${my} Q${mx} ${my - 2} ${mx + 6} ${my + 1}`} stroke={DARK} strokeWidth={2.6} fill="none" strokeLinecap="round" />;
+      return <path d={`M${mx - 6} ${my + 1} L${mx + 7} ${my - 1}`} stroke={INK} strokeWidth={4} strokeLinecap="round" />;
     case 'dodging':
-      // Nervous wobbly grin.
-      return <path d={`M${mx - 9} ${my} q3 -3 6 0 t6 0 t6 0`} stroke={DARK} strokeWidth={2.6} fill="none" strokeLinecap="round" />;
+      // Gritted-teeth grimace.
+      return (
+        <g>
+          <rect x={mx - 10} y={my - 4} width={20} height={9} rx={2.5} {...carved} />
+          <path d={`M${mx - 8} ${my + 0.5} H${mx + 8} M${mx - 4} ${my - 3} V${my + 4} M${mx} ${my - 3} V${my + 4} M${mx + 4} ${my - 3} V${my + 4}`} stroke="#fff" strokeWidth={1.4} />
+        </g>
+      );
     case 'smug':
-      return <path d={`M${mx - 8} ${my} Q${mx + 2} ${my + 4} ${mx + 9} ${my - 4}`} stroke={DARK} strokeWidth={2.8} fill="none" strokeLinecap="round" />;
+      return <path d={`M${mx - 9} ${my + 1} Q${mx + 1} ${my + 7} ${mx + 10} ${my - 5}`} stroke={INK} strokeWidth={4.5} fill="none" strokeLinecap="round" />;
     case 'sad':
-      return <path d={`M${mx - 8} ${my + 4} Q${mx} ${my - 4} ${mx + 8} ${my + 4}`} stroke={DARK} strokeWidth={2.8} fill="none" strokeLinecap="round" />;
+      return <path d={`M${mx - 9} ${my + 5} Q${mx} ${my - 4} ${mx + 9} ${my + 5}`} stroke={INK} strokeWidth={4.5} fill="none" strokeLinecap="round" />;
     case 'exploding':
-      return <ellipse cx={mx} cy={my} rx={8} ry={8} fill={DARK} className="mm-mouth-o" />;
+      // Huge open grin.
+      return (
+        <g className="mm-mouth-o">
+          <path d={`M${mx - 12} ${my - 4} L${mx + 12} ${my - 5} Q${mx + 10} ${my + 12} ${mx} ${my + 12} Q${mx - 10} ${my + 12} ${mx - 12} ${my - 4}Z`} {...carved} />
+          <ellipse cx={mx} cy={my + 7} rx={6} ry={3} fill="#ff6b8b" />
+        </g>
+      );
     default:
-      return <path d={`M${mx - 7} ${my - 1} Q${mx} ${my + 6} ${mx + 7} ${my - 1}`} stroke={DARK} strokeWidth={2.8} fill="none" strokeLinecap="round" />;
+      return <path d={`M${mx - 8} ${my - 2} Q${mx} ${my + 7} ${mx + 8} ${my - 2}`} stroke={INK} strokeWidth={4.5} fill="none" strokeLinecap="round" />;
   }
 }
 
-export function Mascot({ state, line, size = 220 }: { state: MascotState; line?: string; size?: number }) {
+// Zigzag electric arcs crackling around the bolt (logo coords).
+const ARCS = [
+  'M-6 30 l-8 -4 l4 -6 l-9 -5',
+  'M112 40 l9 -3 l-3 -7 l10 -4',
+  'M118 70 l8 5 l-6 4 l9 6',
+  'M-4 82 l-9 3 l5 6 l-10 4',
+  'M60 -6 l3 -9 l5 4 l3 -10',
+  'M50 120 l-3 9 l-5 -3 l-3 9',
+];
+
+export function Mascot({ state, line, size = 340 }: { state: MascotState; line?: string; size?: number }) {
+  const uid = useId().replace(/:/g, '');
+  const color = MASCOT_COLORS[state];
+  const vars = {
+    width: size,
+    '--mm-size': `${size}px`,
+    '--mm-c': color,
+    '--mm-c2': `color-mix(in srgb, ${color} 72%, #000)`,
+    '--mm-glow': `color-mix(in srgb, ${color} 45%, #fff)`,
+  } as CSSProperties;
+
   return (
-    // key on state remounts animations each time the state changes (so explode replays).
-    <div key={state} className={`mm-root mm-${state}`} style={{ width: size, '--mm-size': `${size}px` } as CSSProperties}>
+    <div className={`mm-root mm-${state}`} style={vars}>
+      {/* key replays the bubble pop for each new line */}
       {line && (
-        <div className="mm-bubble" role="status" aria-live="polite">
+        <div key={`${state}-${line}`} className="mm-bubble" role="status" aria-live="polite">
           {line}
         </div>
       )}
-      <div className="mm-stage">
+      {/* key on state remounts the stage so the explosion replays every time */}
+      <div key={state} className="mm-stage">
         {state === 'exploding' && (
           <>
             <div className="mm-flash" />
             <div className="mm-ring" />
             <div className="mm-ring mm-ring2" />
+            <div className="mm-ring mm-ring3" />
             {Array.from({ length: PARTICLES }).map((_, i) => (
               <span
                 key={i}
                 className={`mm-particle ${i % 3 === 0 ? 'mm-particle-bolt' : ''}`}
                 style={
                   {
-                    '--a': `${(360 / PARTICLES) * i + (i % 2 ? 7 : -7)}deg`,
-                    '--d': `${size * (0.55 + ((i * 37) % 30) / 100)}px`,
-                    '--delay': `${0.32 + (i % 4) * 0.025}s`,
+                    '--a': `${(360 / PARTICLES) * i + (i % 2 ? 6 : -6)}deg`,
+                    '--d': `${size * (0.6 + ((i * 37) % 45) / 100)}px`,
+                    '--delay': `${0.32 + (i % 4) * 0.03}s`,
                   } as CSSProperties
                 }
               />
             ))}
           </>
         )}
-        <svg className="mm-svg" viewBox="-22 -22 153 158" width={size} height={size * (158 / 153)} aria-label={`mascot ${state}`}>
+        <svg className="mm-svg" viewBox="-32 -30 173 176" width={size} height={size * (176 / 173)} aria-label={`mascot ${state}`}>
+          <defs>
+            <linearGradient id={`mm-shine-${uid}`} x1="0" y1="0" x2="0.6" y2="1">
+              <stop offset="0" stopColor="#fff" stopOpacity={0.55} />
+              <stop offset="0.45" stopColor="#fff" stopOpacity={0} />
+            </linearGradient>
+          </defs>
           <g className="mm-body">
-            <g className="mm-bolt">
-              <path d={BOLT_BR} fill={GREEN} />
-              <path d={BOLT_TL} fill={GREEN} />
-              <path d={BOLT_TL} fill="#fff" opacity={0.12} transform="translate(-1.5 -1.5) scale(1)" className="mm-shine" />
+            {/* Electric arcs */}
+            <g className="mm-arcs" fill="none" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+              {ARCS.map((d, i) => (
+                <path key={i} d={d} style={{ animationDelay: `${i * 0.23}s` }} />
+              ))}
             </g>
+            {/* Sticker shadow */}
+            <g transform="translate(5 6)" fill={INK} opacity={0.85}>
+              <path d={BOLT_BR} />
+              <path d={BOLT_TL} />
+            </g>
+            {/* Chunky outline + two-tone body */}
+            <g className="mm-bolt" stroke={INK} strokeWidth={5} strokeLinejoin="round">
+              <path d={BOLT_BR} className="mm-fill2" />
+              <path d={BOLT_TL} className="mm-fill1" />
+            </g>
+            {/* Top half re-drawn without stroke so it laps cleanly over the bottom half */}
+            <path d={BOLT_TL} className="mm-fill1" />
+            <path d={BOLT_TL} fill={`url(#mm-shine-${uid})`} />
+            {/* Inner highlight edge */}
+            <path d="M43 11 L13 50" stroke="#fff" strokeOpacity={0.6} strokeWidth={3} strokeLinecap="round" />
             <g className="mm-face">
-              <Eyes state={state} />
+              {EYES.map((e, i) => (
+                <Eye key={i} e={e} state={state} />
+              ))}
               <Mouth state={state} />
-              {/* Cheeks */}
               {(state === 'idle' || state === 'talking' || state === 'exploding') && (
-                <g fill="#ff7aa2" opacity={0.45}>
-                  <ellipse cx={30} cy={62} rx={4} ry={2.4} />
-                  <ellipse cx={80} cy={60} rx={4} ry={2.4} />
+                <g fill="#ff6b8b" opacity={0.55}>
+                  <ellipse cx={26} cy={64} rx={4.5} ry={2.6} />
+                  <ellipse cx={84} cy={59} rx={4.5} ry={2.6} />
                 </g>
               )}
-              {/* Sweat drop when dodging */}
-              {state === 'dodging' && <path className="mm-sweat" d="M86 34 q4 7 0 10 q-4 -3 0 -10Z" fill="#7fd3ff" stroke={DARK} strokeWidth={1} />}
-              {/* Tear when sad */}
-              {state === 'sad' && <path className="mm-tear" d="M36 59 q3.5 6 0 9 q-3.5 -3 0 -9Z" fill="#7fd3ff" />}
+              {state === 'dodging' && <path className="mm-sweat" d="M90 30 q5 8 0 12 q-5 -4 0 -12Z" fill="#7fd3ff" stroke={INK} strokeWidth={1.5} />}
+              {state === 'sad' && <path className="mm-tear" d="M33 60 q4 7 0 10 q-4 -3 0 -10Z" fill="#7fd3ff" stroke={INK} strokeWidth={1} />}
             </g>
-            {/* Thinking dots */}
             {state === 'thinking' && (
-              <g className="mm-dots" fill={GREEN}>
-                <circle cx={96} cy={18} r={3} />
-                <circle cx={106} cy={8} r={4} />
-                <circle cx={119} cy={-4} r={5.5} />
+              <g className="mm-dots" stroke={INK} strokeWidth={1.5}>
+                <circle cx={100} cy={16} r={3.5} />
+                <circle cx={111} cy={5} r={5} />
+                <circle cx={125} cy={-9} r={7} />
               </g>
             )}
           </g>

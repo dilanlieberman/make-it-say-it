@@ -25,7 +25,7 @@ export function MascotDemo() {
   const state = STATES[i];
   return (
     <div style={{ minHeight: '100vh', background: '#0b1410', color: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 24, fontFamily: 'system-ui' }}>
-      <Mascot state={state} line={DEMO_LINES[state]} size={240} />
+      <Mascot state={state} line={DEMO_LINES[state]} size={340} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
         {STATES.map((s, n) => (
           <button
