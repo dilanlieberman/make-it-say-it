@@ -17,6 +17,11 @@ const NAME_KEY = 'missName';
 
 type Phase = 'loading' | 'playing' | 'between' | 'done';
 type Attempt = { clue: string; answer: string; hit: boolean; score: number; rarity: number; similar?: string[] };
+// startMatch attaches per-target stats to each target (backend); use them for the ghost from second 0
+const ghostOf = (t?: Target): ClueStats | null => {
+  const g = t as (Target & ClueStats) | undefined;
+  return g && (g.targetAvg != null || g.targetBest != null) ? { targetAvg: g.targetAvg, targetBest: g.targetBest, targetPlays: g.targetPlays, yourBestOnTarget: g.yourBestOnTarget } : null;
+};
 export type BestClue = { clue: string; target: string; rarity: number } | null;
 
 export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => void }) {
@@ -64,7 +69,8 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setMatchId(m.matchId);
     // Easiest first: order the server's picks bronze → diamond
     const order = { bronze: 0, silver: 1, gold: 2, diamond: 3 } as const;
-    setTargets([...m.targets].sort((a, b) => order[a.tier] - order[b.tier]).slice(0, ROUNDS));
+    const ordered = [...m.targets].sort((a, b) => order[a.tier] - order[b.tier]).slice(0, ROUNDS);
+    setTargets(ordered);
     setRound(0);
     setClockOn(false);
     roundRef.current = 0;
@@ -74,6 +80,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
     setBest(null);
     setUniques(0);
     beginRound();
+    setGhost(ghostOf(ordered[0]));
     setPhase('playing');
   }, []);
 
@@ -121,6 +128,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
       setRound(next);
       setClockOn(true); // later rounds start instantly
       beginRound();
+      setGhost(ghostOf(targets[next]));
       setPhase('playing');
       // Round splash: "Round 2 · Silver"
       setSplash(`Round ${next + 1} · ${targets[next]?.tier ?? ''}`);
@@ -149,7 +157,7 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         return;
       }
       const stats = (res as AskExtra).stats;
-      if (stats) setGhost(stats);
+      if (stats) setGhost((g) => ({ ...g, ...stats }));
       setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score, rarity: res.rarity, similar: (res as AskExtra).similar }]);
       // Best clue for the share card: landed clues beat misses, then rarer wins
       if (res.hit && res.rarity >= 100) setUniques((k) => k + 1);
@@ -171,17 +179,21 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
         const n = attempts.length + 1;
         const words = c.split(/\s+/).length;
         const r = rarityInfo(res.rarity);
+        const word = targets[round].word;
         // Chips from the data session's copy (src/data/feedback.ts), most important first; multiplier kept to teach scoring
+        // Fewer than 3 players on this word: a percentile would mislead ("better than 100%"), so celebrate being early instead
+        const fewPlays = stats?.targetPlays != null && stats.targetPlays < 3;
         const fb = describe({ kind: 'clue', hit: true, truthful: true, attempt: n, wordCount: words,
           rarity: res.rarity >= 100 ? 'unique' : res.rarity >= 60 ? 'uncommon' : 'common',
-          percentile: stats?.percentile, personalBest: stats?.personalBest });
+          percentile: fewPlays ? undefined : stats?.percentile, personalBest: stats?.personalBest });
         const chips = [n === 1 ? '×3 first try' : n === 2 ? '×2 second try' : '×1',
-          ...fb.filter((c) => !(n === 1 && /first try|×3/i.test(c.text))).slice(0, 3).map((c) => `${c.emoji ? c.emoji + ' ' : ''}${c.text}`)];
-        if (stats?.targetBest != null && res.score > stats.targetBest) chips.push('👑 New record on this word!');
+          ...(fewPlays ? [stats!.targetPlays! <= 1 ? `👑 First to score on ${word}!` : `Only ${stats!.targetPlays} have played ${word}`] : []),
+          ...fb.filter((c) => !(n === 1 && /first try|×3/i.test(c.text))).slice(0, fewPlays ? 2 : 3).map((c) => `${c.emoji ? c.emoji + ' ' : ''}${c.text}`)];
+        if (!fewPlays && stats?.targetBest && res.score > stats.targetBest) chips.push('👑 New record on this word!');
         void r;
         extraHold.current = Math.max(0, chips.length - 3) * 300 + (stats?.maxPossible ? 600 : 0);
         chips.forEach((_, i) => setTimeout(() => navigator.vibrate?.(18), 150 + i * 300)); // tick per chip
-        setBanner({ kind: 'hit', title: `Nailed it +${res.score}`, chips, meter: stats?.maxPossible ? { you: res.score, max: stats.maxPossible, avg: stats.targetAvg, best: stats.targetBest } : undefined });
+        setBanner({ kind: 'hit', title: `Nailed it +${res.score}`, chips, meter: stats?.maxPossible ? { you: res.score, max: stats.maxPossible, avg: stats.targetAvg || undefined, best: stats.targetBest || undefined } : undefined });
         realScore.current = res.score;
         endRound(res.score || 1);
       } else {
@@ -242,13 +254,13 @@ export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => voi
 
       <div className="timer"><div className="timer-bar" style={{ width: `${(timeLeft / ROUND_SECONDS) * 100}%` }} /></div>
       <div className={`time ${timeLeft <= 5 ? 'urgent' : ''}`}>{timeLeft}s</div>
-      {ghost && (ghost.targetAvg != null || ghost.targetBest != null) && (
+      {ghost && (ghost.targetAvg || ghost.targetBest || ghost.yourBestOnTarget) ? (
         <div className="ghost">
-          <span>👻 Room avg <b>{Math.round(ghost.targetAvg ?? 0)}</b></span>
-          {ghost.targetBest != null && <span>👑 Record <b>{Math.round(ghost.targetBest)}</b></span>}
-          {ghost.yourBestOnTarget != null && <span>Your best <b>{Math.round(ghost.yourBestOnTarget)}</b></span>}
+          {!!ghost.targetAvg && <span>👻 Room avg <b>{Math.round(ghost.targetAvg)}</b></span>}
+          {!!ghost.targetBest && <span>👑 Record <b>{Math.round(ghost.targetBest)}</b></span>}
+          {!!ghost.yourBestOnTarget && <span>Your best <b>{Math.round(ghost.yourBestOnTarget)}</b></span>}
         </div>
-      )}
+      ) : ghost ? <div className="ghost"><span>👑 Nobody has scored on this word yet</span></div> : null}
 
       {splash && <div className="splash"><span>{splash}</span></div>}
       {banner && (
@@ -371,7 +383,9 @@ function MatchEnd({ matchId, total, results, roundScores, best, uniques, onAgain
       <div className="rp-head">
         <MascotView state={won >= 2 ? 'sad' : 'smug'} size={64} />
         <div className="rp-headline">
-          {rep?.matchPercentile != null
+          {rep?.matchPercentile != null && rep.matchPercentile >= 100 && !rep.avgMatch
+            ? <><span className="rp-band" style={{ color: 'var(--gold)' }}>👑 First on the board</span>You’re <b>setting the bar</b> tonight</>
+            : rep?.matchPercentile != null
             ? <><span className="rp-band" style={{ color: bandFor(rep.matchPercentile).color }}>{bandFor(rep.matchPercentile).emoji} {bandFor(rep.matchPercentile).label}</span>Better than <b>{Math.round(rep.matchPercentile)}%</b> of players tonight</>
             : won === results.length ? <>You beat the AI on <b>every word</b></> : <>You landed <b>{won}/{results.length}</b> words</>}
         </div>
@@ -389,7 +403,7 @@ function MatchEnd({ matchId, total, results, roundScores, best, uniques, onAgain
             <span className="rp-word">{r.word}</span>
             <span className={r.yourScore > 0 ? 'g' : 'muted'}>{r.yourScore}</span>
             {rep?.perTarget && <><span className="muted">{r.avg != null ? Math.round(r.avg) : '–'}</span><span className="muted">{r.best != null ? Math.round(r.best) : '–'}</span></>}
-            {r.percentile != null && <span className="rp-pct">top {Math.max(1, 100 - Math.round(r.percentile))}%</span>}
+            {r.percentile != null && !!r.avg && r.percentile < 100 && <span className="rp-pct">top {Math.max(1, 100 - Math.round(r.percentile))}%</span>}
           </div>
         ))}
       </div>
