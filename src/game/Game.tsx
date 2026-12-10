@@ -4,6 +4,7 @@ import { api, type AskExtra } from './deps';
 import { RarityBadge } from './Rarity';
 import { ResultCard } from './ResultCard';
 import { setMyName, useMe } from './session';
+import { recordMatch, recordRank } from './stats';
 import { MascotView } from './MascotView';
 import { Leaderboard } from './Leaderboard';
 
@@ -15,7 +16,7 @@ type Phase = 'loading' | 'playing' | 'between' | 'done';
 type Attempt = { clue: string; answer: string; hit: boolean; score: number; rarity: number; similar?: string[] };
 export type BestClue = { clue: string; target: string; rarity: number } | null;
 
-export function Game() {
+export function Game({ onHome, onLive }: { onHome: () => void; onLive: () => void }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [matchId, setMatchId] = useState('');
   const [targets, setTargets] = useState<Target[]>([]);
@@ -30,6 +31,7 @@ export function Game() {
   const [pop, setPop] = useState<number | null>(null);
   const [roundResults, setRoundResults] = useState<number[]>([]);
   const [best, setBest] = useState<BestClue>(null);
+  const [krillions, setKrillions] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const roundOver = useRef(false);
   const roundRef = useRef(0);
@@ -54,6 +56,7 @@ export function Game() {
     setTotal(0);
     setRoundResults([]);
     setBest(null);
+    setKrillions(0);
     beginRound();
     setPhase('playing');
   }, []);
@@ -106,6 +109,7 @@ export function Game() {
       if (roundOver.current) return; // timer ran out mid-request
       setAttempts((a) => [...a, { clue: c, answer: res.answer, hit: res.hit, score: res.score, rarity: res.rarity, similar: (res as AskExtra).similar }]);
       // Best clue for the share card: landed clues beat misses, then rarer wins
+      if (res.hit && res.rarity >= 100) setKrillions((k) => k + 1);
       if (res.hit) setBest((b) => (!b || res.rarity > b.rarity ? { clue: c, target: targets[round].word, rarity: res.rarity } : b));
       setMascot('talking');
       setLine(res.answer);
@@ -136,7 +140,7 @@ export function Game() {
   }
 
   if (phase === 'done') {
-    return <MatchEnd matchId={matchId} total={total} results={roundResults} best={best} onAgain={start} />;
+    return <MatchEnd matchId={matchId} total={total} results={roundResults} best={best} krillions={krillions} onAgain={start} onHome={onHome} onLive={onLive} />;
   }
 
   const target = targets[round];
@@ -197,7 +201,9 @@ export function Game() {
   );
 }
 
-function MatchEnd({ matchId, total, results, best, onAgain }: { matchId: string; total: number; results: number[]; best: BestClue; onAgain: () => void }) {
+function MatchEnd({ matchId, total, results, best, krillions, onAgain, onHome, onLive }: { matchId: string; total: number; results: number[]; best: BestClue; krillions: number; onAgain: () => void; onHome: () => void; onLive: () => void }) {
+  // Home-screen stats: count this match once
+  useEffect(() => { recordMatch(matchId, total, krillions); }, [matchId, total, krillions]);
   const me = useMe();
   const [name, setName] = useState(me?.name || localStorage.getItem(NAME_KEY) || '');
   const [saved, setSaved] = useState<{ total: number; rank: number } | null>(null);
@@ -216,6 +222,7 @@ function MatchEnd({ matchId, total, results, best, onAgain }: { matchId: string;
       setMyName(n);
       const r = await api.finishMatch(matchId, n);
       setSaved({ total: r.total || total, rank: r.rank });
+      recordRank(r.rank);
       setLbKey((k) => k + 1);
     } finally {
       setSaving(false);
@@ -253,7 +260,10 @@ function MatchEnd({ matchId, total, results, best, onAgain }: { matchId: string;
         <button className="ghost" onClick={share}>Share</button>
       </div>
       {/* Session E's live 1v1 (src/live/) takes over at ?live=1 */}
-      <a className="ghost live-btn" href="?live=1">⚔️ Play live 1v1</a>
+      <div className="row">
+        <button className="ghost" onClick={onLive}>⚔️ Live 1v1</button>
+        <button className="ghost" onClick={onHome}>🏠 Home</button>
+      </div>
 
       <Leaderboard key={lbKey} highlightRank={saved?.rank} />
     </div>

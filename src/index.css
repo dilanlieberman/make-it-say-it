@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Lilita+One&display=swap');
 :root {
   --bg: #0f0f0f;
   --panel: #1a1a1a;
@@ -23,7 +24,7 @@ button, input { font: inherit; }
 .brand span { color: var(--green); }
 .link { background: none; border: 0; color: var(--muted); cursor: pointer; }
 
-.screen { flex: 1; padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 12px; animation: fade .25s ease; }
+.screen { flex: 1; padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 12px; animation: fadein .25s ease; }
 .center { align-items: center; justify-content: center; text-align: center; }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -124,3 +125,61 @@ button, input { font: inherit; }
 .board li { align-items: center; }
 @keyframes reward { from { transform: scale(.6); opacity: 0; } }
 @keyframes shine { to { filter: brightness(1.25); } }
+
+/* ===== Chunky game skin ===== */
+:root { --game: 'Lilita One', system-ui, sans-serif; --green-dark: #1f9e64; --gold: #ffc83d; --gold-dark: #c98a00; }
+body { background: radial-gradient(120% 60% at 50% 0%, #133524 0%, #0f0f0f 60%) fixed; }
+.brand, .target, .big-score, .player-name, .battle, .battle-sub, .stat b, .tip-big, .label, .pill, .pop, .clue-form button, .primary, .ghost, .tabs button { font-family: var(--game); letter-spacing: .02em; }
+.target { text-shadow: 0 4px 0 var(--green-dark), 0 8px 24px rgba(62,207,142,.35); }
+.big-score { text-shadow: 0 5px 0 var(--green-dark); }
+.label { letter-spacing: .1em; }
+
+.statbar { display: flex; gap: 8px; }
+.stat { flex: 1; display: flex; align-items: center; gap: 6px; background: linear-gradient(#232323, #161616); border: 2px solid #000; box-shadow: inset 0 1px 0 #333, 0 3px 0 #000; border-radius: 12px; padding: 6px 10px; }
+.stat-ico { font-size: 18px; width: 22px; text-align: center; color: var(--gold); font-family: var(--game); }
+.stat b { font-size: 20px; font-weight: 400; }
+.stat small { color: var(--muted); font-size: 11px; margin-left: auto; }
+
+.home { gap: 14px; padding-bottom: 90px; }
+.player-name { font-size: 26px; }
+.home-mascot { display: flex; justify-content: center; cursor: pointer; animation: bob 2.4s ease-in-out infinite; }
+.tips { display: flex; flex-direction: column; gap: 6px; }
+.tip { display: flex; gap: 12px; align-items: center; text-align: left; background: #1a1a1a; border: 2px solid #000; box-shadow: 0 3px 0 #000; border-radius: 14px; padding: 8px 12px; color: var(--text); cursor: pointer; transition: transform .1s; }
+.tip.open { border-color: var(--green); box-shadow: 0 3px 0 var(--green-dark); }
+.tip:active { transform: translateY(2px); box-shadow: 0 1px 0 #000; }
+.tip-big { font-size: 22px; color: var(--green); min-width: 36px; text-align: center; }
+.tip-text { display: flex; flex-direction: column; font-weight: 600; }
+.tip-text small { color: var(--muted); font-weight: 400; font-size: 13px; animation: fade .2s; }
+
+.battle-dock { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.battle { font-size: 44px; padding: 14px; border-radius: 22px; cursor: pointer; color: #3a2600; background: linear-gradient(#ffe07a, var(--gold)); border: 3px solid #000; box-shadow: inset 0 3px 0 #fff3c4, inset 0 -6px 0 var(--gold-dark), 0 6px 0 #000; text-shadow: 0 2px 0 #fff3c4; animation: breathe 1.6s ease-in-out infinite; }
+.battle:active { transform: translateY(4px); box-shadow: inset 0 3px 0 #fff3c4, inset 0 -3px 0 var(--gold-dark), 0 2px 0 #000; animation: none; }
+.battle-sub { font-size: 20px; padding: 10px; border-radius: 16px; cursor: pointer; color: #fff; background: linear-gradient(#ff6b6b, #d63a3a); border: 3px solid #000; box-shadow: inset 0 -4px 0 #9e2020, 0 4px 0 #000; }
+
+.clue-form button, .primary { border: 3px solid #000; box-shadow: inset 0 -4px 0 var(--green-dark), 0 4px 0 #000; font-weight: 400; font-size: 20px; }
+.clue-form button:active, .primary:active { transform: translateY(3px); box-shadow: inset 0 -2px 0 var(--green-dark), 0 1px 0 #000; }
+.ghost { border: 3px solid #000; background: #222; box-shadow: inset 0 -4px 0 #111, 0 4px 0 #000; font-weight: 400; font-size: 17px; }
+.clue-form input { border: 3px solid #000; box-shadow: inset 0 3px 0 #0a0a0a; font-size: 19px; }
+.clue-form input:focus { border-color: var(--green); }
+.pill { border: 2px solid #000; box-shadow: 0 2px 0 #000; font-size: 15px; }
+
+.tabs { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 520px; display: flex; background: #141414; border-top: 3px solid #000; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); z-index: 10; }
+.tabs button { flex: 1; background: none; border: 0; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 14px; padding: 6px; border-radius: 12px; cursor: pointer; }
+.tabs button span { font-size: 22px; }
+.tabs button.on { color: var(--text); background: #222; }
+.tabs .tab-battle.on { color: var(--gold); }
+
+@keyframes bob { 50% { transform: translateY(-8px); } }
+@keyframes breathe { 50% { transform: scale(1.03); } }
+
+.tip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tip { flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; cursor: default; }
+.tip-big { font-size: 24px; min-width: 0; text-align: left; line-height: 1; }
+.tip-text { font-family: var(--game); font-weight: 400; font-size: 18px; }
+.tip-text small { font-family: system-ui, sans-serif; font-size: 12px; line-height: 1.3; }
+.home { padding-bottom: 210px; gap: 10px; }
+.battle-dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); width: calc(100% - 32px); max-width: 488px; z-index: 9; flex-direction: row; }
+.battle-dock .battle { flex: 1; font-size: 40px; padding: 10px; }
+.battle-dock .battle-sub { width: 96px; font-size: 16px; line-height: 1.1; }
+
+@keyframes fadein { from { opacity: 0; } } /* no transform: keeps position:fixed docks anchored to the viewport */
