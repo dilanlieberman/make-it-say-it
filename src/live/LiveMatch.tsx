@@ -8,7 +8,7 @@ import { Mascot } from '../mascot/Mascot';
 import { SCORING } from '../data/scoring';
 import type { MascotState, Target } from '../types';
 import { lobbyId, playerName } from './identity';
-import { useLobby, type LiveSetup } from './lobby';
+import { useLobby } from './lobby';
 import './live.css';
 
 const ROUND_SECONDS = SCORING.roundSeconds;
@@ -28,7 +28,8 @@ export function LiveMatch({ onExit }: { onExit?: () => void }) {
   }, [play, leave]);
 
   if (phase === 'live' && lobby.live) {
-    return <LiveGame key={lobby.live.liveId} setup={lobby.live} onAgain={again} onExit={onExit} />;
+    const l = lobby.live;
+    return <LiveGame key={l.liveId} matchId={l.matchId} targets={l.targets} channel={`misi-match:${l.liveId}`} names={{ [l.opponent.lid]: l.opponent.name }} onAgain={again} onExit={onExit} />;
   }
   if (phase === 'bot') {
     return <BotGame key={gen} onAgain={again} onExit={onExit} />;
@@ -66,27 +67,29 @@ function BotGame({ onAgain, onExit }: { onAgain: () => void; onExit?: () => void
     </div>
   );
   if (!m) return <div className="screen center"><Mascot state="thinking" size={140} /><p className="muted">Mascot bot is warming up…</p></div>;
-  return <LiveGame setup={null} matchId={m.matchId} targets={m.targets} onAgain={onAgain} onExit={onExit} />;
+  return <LiveGame matchId={m.matchId} targets={m.targets} channel={null} onAgain={onAgain} onExit={onExit} />;
 }
 
 // finishMatch result; rating fields arrive once the backend returns them.
 type FinishResult = { total: number; rank: number; ratingBefore?: number; ratingAfter?: number; ratingTier?: string; vs?: string };
-type Progress = { lid: string; name: string; round: number; total: number; landed: boolean; tries: number };
+export type Progress = { lid: string; name: string; round: number; total: number; landed: boolean; tries: number };
 type Attempt = { clue: string; answer: string; hit: boolean; score: number };
 
-function LiveGame(props: {
-  setup: LiveSetup | null;      // null = bot mode
-  matchId?: string;
-  targets?: Target[];
+export function LiveGame(props: {
+  matchId: string;
+  targets: Target[];
+  channel: string | null;          // realtime channel shared with the other player(s); null = vs the mascot bot
+  names?: Record<string, string>;  // lobbyId -> display name, when known up front
+  mode?: 'duel' | 'room';
+  againLabel?: string;
   onAgain: () => void;
   onExit?: () => void;
 }) {
-  const { setup, onAgain, onExit } = props;
-  const matchId = setup?.matchId ?? props.matchId!;
-  const targets = (setup?.targets ?? props.targets!).slice(0, ROUNDS);
-  // Bot mode: no human from the start, or the human never showed up on the match channel.
+  const { matchId, channel, onAgain, onExit, mode = 'duel' } = props;
+  const targets = props.targets.slice(0, ROUNDS);
+  // Bot mode: no humans from the start, or nobody ever showed up on the match channel.
   const [ghosted, setGhosted] = useState(false);
-  const isBot = !setup || ghosted;
+  const isBot = !channel || ghosted;
   const heard = useRef(false);
 
   const [round, setRound] = useState(0);
@@ -99,9 +102,9 @@ function LiveGame(props: {
   const [busy, setBusy] = useState(false);
   const [mascot, setMascot] = useState<MascotState>('idle');
   const [line, setLine] = useState<string | undefined>();
-  const [opp, setOpp] = useState<Progress | null>(null);
-  const [oppFlash, setOppFlash] = useState(false);
-  const [oppGone, setOppGone] = useState(false);
+  const [opps, setOpps] = useState<Record<string, Progress>>({});
+  const [gone, setGone] = useState<Record<string, boolean>>({});
+  const [flash, setFlash] = useState(false);
 
   const roundRef = useRef(0);
   const roundStart = useRef(Date.now());
@@ -134,24 +137,25 @@ function LiveGame(props: {
     setTimeout(() => inputRef.current?.focus(), 30);
   }, [broadcast]);
 
-  // Match channel: progress both ways + presence to notice the opponent leaving.
+  // Match channel: progress both ways + presence to notice players leaving.
   useEffect(() => {
-    if (!setup || !supabase) return;
-    const c = supabase.channel(`misi-match:${setup.liveId}`, { config: { presence: { key: lobbyId }, broadcast: { self: false } } });
+    if (!channel || !supabase) return;
+    const c = supabase.channel(channel, { config: { presence: { key: lobbyId }, broadcast: { self: false } } });
     chan.current = c;
     c.on('broadcast', { event: 'progress' }, ({ payload }) => {
       const p = payload as Progress;
       if (p.lid === lobbyId) return;
       heard.current = true;
-      setOppGone(false);
-      setOpp((prev) => {
-        if (p.landed && !(prev?.landed && prev.round === p.round)) { setOppFlash(true); setTimeout(() => setOppFlash(false), 1500); }
-        return p;
+      setGone((g) => (g[p.lid] ? { ...g, [p.lid]: false } : g));
+      setOpps((prev) => {
+        const old = prev[p.lid];
+        if (p.landed && !(old?.landed && old.round === p.round)) { setFlash(true); setTimeout(() => setFlash(false), 1500); }
+        return { ...prev, [p.lid]: p };
       });
-      if (p.round > roundRef.current) advance(p.round); // their round already ended (timer or both landed)
+      if (p.round > roundRef.current) advance(p.round); // their round already ended (timer or all landed)
     })
       .on('broadcast', { event: 'hello' }, () => broadcast())
-      .on('presence', { event: 'leave' }, ({ key }) => { if (key !== lobbyId) setOppGone(true); })
+      .on('presence', { event: 'leave' }, ({ key }) => { if (key !== lobbyId) setGone((g) => ({ ...g, [key]: true })); })
       .subscribe((s) => {
         if (s === 'SUBSCRIBED') {
           void c.track({ lid: lobbyId });
@@ -160,14 +164,14 @@ function LiveGame(props: {
         }
       });
     return () => { chan.current = null; void supabase!.removeChannel(c); };
-  }, [setup, advance, broadcast]);
+  }, [channel, advance, broadcast]);
 
-  // Opponent silent for OPP_SILENT_MS after the match starts -> play on vs the bot instead.
+  // Nobody heard on the channel for OPP_SILENT_MS after the match starts -> play on vs the bot instead.
   useEffect(() => {
-    if (!setup) return;
+    if (!channel) return;
     const t = setTimeout(() => { if (!heard.current) setGhosted(true); }, OPP_SILENT_MS);
     return () => clearTimeout(t);
-  }, [setup]);
+  }, [channel]);
 
   // Round clock (wall time, so a background tab doesn't drift).
   useEffect(() => {
@@ -180,13 +184,15 @@ function LiveGame(props: {
     return () => clearInterval(t);
   }, [done, advance]);
 
-  const oppLandedThisRound = !!opp && (opp.round > round || (opp.round === round && opp.landed));
+  const landedThisRound = (p: Progress) => p.round > round || (p.round === round && p.landed);
+  const active = Object.values(opps).filter((p) => !gone[p.lid]);
+  const allOthersLanded = active.every(landedThisRound); // true when everyone else left too
 
-  // Round ends when both landed (bot mode: when I land). Next target instantly.
+  // Round ends when everyone landed (bot mode: when I land). Next target instantly.
   useEffect(() => {
     if (done || !landed) return;
-    if (isBot || oppLandedThisRound || oppGone) advance(round + 1);
-  }, [done, landed, isBot, oppLandedThisRound, oppGone, round, advance]);
+    if (isBot || allOthersLanded) advance(round + 1);
+  }, [done, landed, isBot, allOthersLanded, round, advance]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -222,35 +228,54 @@ function LiveGame(props: {
     }
   }
 
-  if (done) return <LiveEnd matchId={matchId} total={total} opp={isBot ? null : opp} oppName={setup?.opponent.name} onAgain={onAgain} onExit={onExit} />;
+  const nameOf = (p: Progress) => props.names?.[p.lid] ?? p.name ?? 'Player';
+  const others = isBot ? [] : Object.values(opps);
+
+  if (done) return <LiveEnd matchId={matchId} total={total} others={others.map((p) => ({ name: nameOf(p), total: p.total }))} againLabel={props.againLabel} onAgain={onAgain} onExit={onExit} />;
 
   const target = targets[round];
   const mult = SCORING.attemptMultiplier[Math.min(attempts.length, SCORING.attemptMultiplier.length - 1)];
+  const status = (p: Progress) => gone[p.lid]
+    ? <span className="live-tag gone">left</span>
+    : landedThisRound(p)
+      ? <span className="live-tag">landed it!</span>
+      : <span className="live-tag dim">{p.round === round ? `${p.tries} tries` : 'thinking…'}</span>;
+  const one = others.length <= 1 ? others[0] : undefined;
 
   return (
     <div className="screen game">
-      <div className={`live-vs ${oppFlash ? 'flash' : ''}`}>
-        <div className="live-side">
-          <span className="live-name">You</span>
-          <span className="live-score">{total}</span>
-          {landed && <span className="live-tag">landed it!</span>}
+      {others.length <= 1 ? (
+        <div className={`live-vs ${flash ? 'flash' : ''}`}>
+          <div className="live-side">
+            <span className="live-name">You</span>
+            <span className="live-score">{total}</span>
+            {landed && <span className="live-tag">landed it!</span>}
+          </div>
+          <span className="live-vs-word">vs</span>
+          <div className="live-side right">
+            <span className="live-name">{isBot ? 'Mascot bot' : one ? nameOf(one) : Object.values(props.names ?? {})[0] ?? 'Opponent'}</span>
+            <span className="live-score">{isBot ? '🤖' : one?.total ?? 0}</span>
+            {!isBot && (one ? status(one) : <span className="live-tag dim">joining…</span>)}
+          </div>
         </div>
-        <span className="live-vs-word">vs</span>
-        <div className="live-side right">
-          <span className="live-name">{isBot ? 'Mascot bot' : setup!.opponent.name}</span>
-          <span className="live-score">{isBot ? '🤖' : opp?.total ?? 0}</span>
-          {!isBot && (oppGone
-            ? <span className="live-tag gone">left</span>
-            : oppLandedThisRound
-              ? <span className="live-tag">landed it!</span>
-              : <span className="live-tag dim">{opp && opp.round === round ? `${opp.tries} tries` : 'thinking…'}</span>)}
-        </div>
-      </div>
+      ) : (
+        <ol className={`live-board ${flash ? 'flash' : ''}`}>
+          {[{ ...me.current, total, landed, lid: lobbyId }, ...others]
+            .sort((a, b) => b.total - a.total)
+            .map((p) => (
+              <li key={p.lid} className={p.lid === lobbyId ? 'me' : ''}>
+                <span className="live-name">{p.lid === lobbyId ? 'You' : nameOf(p)}</span>
+                {p.lid === lobbyId ? (landed ? <span className="live-tag">landed it!</span> : <span />) : status(p)}
+                <b>{p.total}</b>
+              </li>
+            ))}
+        </ol>
+      )}
 
       <header className="hud">
         <span className="pill">Round {round + 1}/{ROUNDS}</span>
         <span className={`pill tier tier-${target.tier}`}>{target.tier}</span>
-        <span className="pill">{isBot ? 'vs bot' : 'LIVE 1v1'}</span>
+        <span className="pill">{isBot ? 'vs bot' : mode === 'room' ? `ROOM · ${others.length + 1}` : 'LIVE 1v1'}</span>
       </header>
 
       <div className="target-wrap">
@@ -280,7 +305,7 @@ function LiveGame(props: {
           autoFocus
           value={clue}
           onChange={(e) => setClue(e.target.value)}
-          placeholder={landed ? 'Landed! Waiting for opponent…' : 'Type a clue…'}
+          placeholder={landed ? 'Landed! Waiting for the others…' : 'Type a clue…'}
           maxLength={120}
           disabled={landed}
           autoComplete="off"
@@ -294,8 +319,8 @@ function LiveGame(props: {
   );
 }
 
-function LiveEnd({ matchId, total, opp, oppName, onAgain, onExit }: {
-  matchId: string; total: number; opp: Progress | null; oppName?: string; onAgain: () => void; onExit?: () => void;
+function LiveEnd({ matchId, total, others, againLabel, onAgain, onExit }: {
+  matchId: string; total: number; others: { name: string; total: number }[]; againLabel?: string; onAgain: () => void; onExit?: () => void;
 }) {
   const [res, setRes] = useState<FinishResult | null>(null);
   useEffect(() => {
@@ -304,19 +329,22 @@ function LiveEnd({ matchId, total, opp, oppName, onAgain, onExit }: {
   }, [matchId]);
   const delta = res?.ratingBefore != null && res.ratingAfter != null ? res.ratingAfter - res.ratingBefore : null;
 
-  const oppTotal = opp?.total ?? 0;
-  const verdict = !opp ? 'Match over' : total > oppTotal ? 'You win!' : total < oppTotal ? 'You lose' : 'Draw';
+  const best = Math.max(0, ...others.map((o) => o.total));
+  const place = 1 + others.filter((o) => o.total > total).length;
+  const verdict = !others.length ? 'Match over'
+    : others.length === 1 ? (total > best ? 'You win!' : total < best ? 'You lose' : 'Draw')
+      : place === 1 ? (others.some((o) => o.total === total) ? 'Tied for 1st!' : 'You win!') : `#${place} of ${others.length + 1}`;
+  const rows = [{ name: 'You', total, me: true }, ...others.map((o) => ({ ...o, me: false }))].sort((a, b) => b.total - a.total);
   return (
     <div className="screen center">
-      <Mascot state={opp && total > oppTotal ? 'sad' : 'smug'} size={140} />
+      <Mascot state={others.length && place === 1 ? 'sad' : 'smug'} size={140} />
       <h1 className="live-verdict">{verdict}</h1>
       <div className="live-final">
-        <div><span className="muted small">You</span><b>{total}</b></div>
-        {opp && <div><span className="muted small">{oppName ?? 'Opponent'}</span><b>{oppTotal}</b></div>}
+        {rows.map((r, i) => <div key={i} className={r.me ? 'me' : ''}><span className="muted small">{r.name}</span><b>{r.total}</b></div>)}
       </div>
       {delta !== null && <p className={`live-trophy ${delta >= 0 ? 'up' : 'down'}`}>{delta >= 0 ? '+' : ''}{delta} 🏆 <span className="muted small">{res!.ratingAfter}{res!.ratingTier ? ` · ${res!.ratingTier}` : ''}</span></p>}
       {res && <p className="muted">Leaderboard rank #{res.rank}</p>}
-      <button className="primary" onClick={onAgain}>Play live again</button>
+      <button className="primary" onClick={onAgain}>{againLabel ?? 'Play live again'}</button>
       {onExit && <button className="live-link" onClick={onExit}>Back</button>}
     </div>
   );
